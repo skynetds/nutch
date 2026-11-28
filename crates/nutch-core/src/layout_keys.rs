@@ -38,15 +38,23 @@ impl Combo {
         self.hold(key, true);
     }
 
-    /// A key went up. True when this release can have completed a switch,
-    /// which is when the layout is worth reading again.
+    /// A key went up. True when this release completes a switch: a switch
+    /// combination was pressed and now none of its modifiers is held. Windows
+    /// applies a Win+Space switch only when Win goes up, so reading the layout
+    /// at the first release (Space, with Win still held) would see the old one.
     pub fn up(&mut self, key: Key) -> bool {
         self.hold(key, false);
-        let switched = self.armed && key != Key::Other;
+        let held = self.win || self.alt || self.shift || self.ctrl;
+        let switched = self.armed && !held;
         if switched {
             self.armed = false;
         }
         switched
+    }
+
+    /// Whether a switch combination is pressed and not yet released.
+    pub fn armed(&self) -> bool {
+        self.armed
     }
 
     fn hold(&mut self, key: Key, down: bool) {
@@ -82,23 +90,28 @@ mod tests {
 
     #[test]
     fn switch_combinations_count() {
+        // It counts when the last key of the combination goes up.
         assert_eq!(
             play(&[(Win, true), (Space, true), (Space, false), (Win, false)]),
+            [false, true]
+        );
+        assert_eq!(
+            play(&[(Win, true), (Space, true), (Win, false), (Space, false)]),
             [true, false]
         );
         assert_eq!(
             play(&[(Alt, true), (Shift, true), (Shift, false), (Alt, false)]),
-            [true, false]
+            [false, true]
         );
         assert_eq!(
             play(&[(Shift, true), (Alt, true), (Alt, false), (Shift, false)]),
-            [true, false]
+            [false, true]
         );
         assert_eq!(
             play(&[(Ctrl, true), (Shift, true), (Ctrl, false), (Shift, false)]),
-            [true, false]
+            [false, true]
         );
-        // Win held for several presses of Space.
+        // Win held for several presses of Space: once, when Win goes up.
         assert_eq!(
             play(&[
                 (Win, true),
@@ -108,7 +121,7 @@ mod tests {
                 (Space, false),
                 (Win, false)
             ]),
-            [true, true, false]
+            [false, false, true]
         );
     }
 

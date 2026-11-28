@@ -1250,6 +1250,13 @@ impl App {
         }
         let previous = self.language_threads.insert(thread, now.current);
         let popup = switched && previous.is_some_and(|layout| layout != now.current);
+        if switched {
+            log::info!(
+                "keyboard layout: after the switch keys, thread {thread} has {:#x}, had {:?}; popup: {popup}",
+                now.current,
+                previous.map(|layout| format!("{layout:#x}")),
+            );
+        }
         if self.store.language.as_ref() != Some(&now) {
             self.store.language = Some(now);
             if let Some(layout) = self.store.language.as_ref().and_then(|l| l.layout()) {
@@ -2478,9 +2485,14 @@ impl App {
             if let Some((key, up)) = keys::event(message.lParam) {
                 let layout_key = keys::layout_key(key);
                 if !up {
+                    let armed = self.layout_combo.armed();
                     self.layout_combo.down(layout_key);
+                    if !armed && self.layout_combo.armed() {
+                        log::info!("keyboard layout: switch keys pressed");
+                    }
                 } else {
                     if self.layout_combo.up(layout_key) {
+                        log::info!("keyboard layout: switch keys released, reading the layout");
                         self.arm(LANGUAGE_TIMER, LANGUAGE_DELAY_MS);
                     }
                     if lock_keys::may_change(key) {
