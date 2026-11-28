@@ -102,6 +102,9 @@ const GHOST_TIMER: usize = 4;
 /// effect.
 const LANGUAGE_TIMER: usize = 5;
 const LANGUAGE_DELAY_MS: u32 = 80;
+/// A shell report this soon after another window came to the front is that
+/// window's layout, not a switch.
+const SHELL_SWITCH_QUIET_MS: u64 = 300;
 /// How many times, a delay apart, a layout read after switch keys waits for
 /// the modifiers to be let go (about 3 s).
 const LANGUAGE_WAITS: u32 = 40;
@@ -247,6 +250,11 @@ struct App {
     /// After switch keys: how many times the layout read has waited for the
     /// modifiers to be let go.
     layout_waits: Option<u32>,
+    /// When (`now_ms`) another window last came to the front.
+    foreground_at: u64,
+    /// When the switch being read was noticed; a change of window after it
+    /// means the read is not of a switch.
+    layout_switch_at: u64,
     /// One icon per executable path, for the active window.
     icons: HashMap<String, Option<Arc<Pixels>>>,
     /// The view each monitor showed last, by device name.
@@ -527,6 +535,7 @@ impl App {
             }
             Action::Layout(layout) => {
                 language::switch(layout);
+                self.layout_switch_at = self.now_ms();
                 self.arm(LANGUAGE_TIMER, LANGUAGE_DELAY_MS);
             }
             Action::Media(command) => {
@@ -1231,13 +1240,15 @@ impl App {
     }
 
     /// Rereads the keyboard layout. `switched` is true only right after a
-    /// switch action: a switch key combination released (`layout_keys`) or a
-    /// layout picked in the Controls view. Only then does a change show the
-    /// popup. Windows keeps a layout per thread, so a change of window (a
-    /// workspace switch among them), a late focus event or the shell's report
-    /// of the new window's layout must not count as a switch. Each thread's
-    /// last layout is remembered so that a switch still counts when another
-    /// window (the Win+Space picker) was read in between.
+    /// switch with no change of window since: the shell reporting a change
+    /// while the same window stayed in front (Win+Space, whose keys Windows
+    /// keeps to itself), Alt+Shift or Ctrl+Shift released (`layout_keys`), or
+    /// a layout picked in the Controls view. Only then does a change show the
+    /// popup. Windows keeps a layout per thread and updates a window's only
+    /// once it is active, so a change of window (a workspace switch among
+    /// them) must not count as a switch. Each thread's last layout is
+    /// remembered, and the popup needs the layout of the thread read to differ
+    /// from it.
     fn update_language(&mut self, switched: bool) {
         let activity = self.config.activities.language_changed.enabled;
         let listed = self
@@ -1297,6 +1308,7 @@ impl App {
 
     fn win_event(&mut self, kind: usize) {
         if kind == winevents::FOREGROUND {
+            self.foreground_at = self.now_ms();
             // Another window took the keyboard: the line is given up.
             if self.typing.as_ref().is_some_and(|(_, input)| input.lost()) {
                 self.typed('\u{1b}');
@@ -2463,7 +2475,29 @@ impl App {
                     return true;
                 }
                 window::WM_APP_LANGUAGE => {
-                    self.update_language(false);
+                    // The shell reports a switch made in the window in front
+                    // (Win+Space among them, whose keys Windows keeps to
+                    // itself), but also the layout of a window that has just
+                    // come to the front. Only the first is a switch.
+                    let now = self.now_ms();
+                    let window_changed =
+                        now.saturating_sub(self.foreground_at) < SHELL_SWITCH_QUIET_MS;
+                    log::info!(
+                        "keyboard layout: shell reported a change{}",
+                        if window_changed {
+                            " right after a change of window"
+                        } else {
+                            ""
+                        }
+                    );
+                    if window_changed {
+                        self.update_language(false);
+                    } else {
+                        self.layout_switch_at = now;
+                        self.layout_switch_at = self.now_ms();
+                        self.layout_waits = Some(0);
+                        self.arm(LANGUAGE_TIMER, LANGUAGE_DELAY_MS);
+                    }
                     return true;
                 }
                 window::WM_APP_GESTURE => {
@@ -2606,7 +2640,8 @@ impl App {
                     return;
                 }
                 self.layout_waits = None;
-                self.update_language(true);
+                let window_changed = self.foreground_at > self.layout_switch_at;
+                self.update_language(!window_changed);
             }
             SESSION_TIMER => {
                 // SAFETY: this countdown fires once; watching arms it again.
@@ -2728,6 +2763,8 @@ pub fn run(config: Config) -> Result<()> {
         language_threads: HashMap::new(),
         layout_combo: layout_keys::Combo::default(),
         layout_waits: None,
+        foreground_at: 0,
+        layout_switch_at: 0,
         locks: Locks::read(),
         hidden: false,
         tray: None,
