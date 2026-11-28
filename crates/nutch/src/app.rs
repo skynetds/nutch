@@ -101,6 +101,8 @@ const GHOST_TIMER: usize = 4;
 /// effect.
 const LANGUAGE_TIMER: usize = 5;
 const LANGUAGE_DELAY_MS: u32 = 80;
+/// Threads remembered for their layout before the list starts afresh.
+const LANGUAGE_THREADS: usize = 256;
 /// One-shot controller timer that reads the lock keys once they have changed.
 const LOCK_TIMER: usize = 6;
 const LOCK_DELAY_MS: u32 = 30;
@@ -234,8 +236,8 @@ struct App {
     menu: Option<(menu::Popup, Option<Paint>)>,
     /// The lock keys as last read.
     locks: Locks,
-    /// The thread whose layout was last read.
-    language_thread: u32,
+    /// The layout each thread had when last read; Windows keeps one per thread.
+    language_threads: HashMap<u32, isize>,
     /// One icon per executable path, for the active window.
     icons: HashMap<String, Option<Arc<Pixels>>>,
     /// The view each monitor showed last, by device name.
@@ -335,7 +337,7 @@ impl App {
         self.refresh();
         self.update_fullscreen();
         self.update_window();
-        self.update_language();
+        self.update_language(false);
         for index in 0..self.islands.len() {
             if stashed.contains(&self.islands[index].device) {
                 self.event(index, Event::StashHotkey);
@@ -1219,12 +1221,15 @@ impl App {
         }
     }
 
-    /// Rereads the keyboard layout. A change counts as a switch, with a popup,
-    /// only when the layout's thread is the one read before: Windows keeps a
-    /// layout per thread, so after a change of window (a workspace switch
-    /// among them) another layout is not a switch, even when the shell or a
-    /// late focus event reports it.
-    fn update_language(&mut self) {
+    /// Rereads the keyboard layout. `switched` is true only right after a
+    /// switch action: a switch key combination released (see `keys`) or a
+    /// layout picked in the Controls view. Only then does a change show the
+    /// popup. Windows keeps a layout per thread, so a change of window (a
+    /// workspace switch among them), a late focus event or the shell's report
+    /// of the new window's layout must not count as a switch. Each thread's
+    /// last layout is remembered so that a switch still counts when another
+    /// window (the Win+Space picker) was read in between.
+    fn update_language(&mut self, switched: bool) {
         let activity = self.config.activities.language_changed.enabled;
         let listed = self
             .config
@@ -1237,24 +1242,19 @@ impl App {
         let Some((now, thread)) = language::read() else {
             return;
         };
-        let same_thread = thread == self.language_thread;
-        self.language_thread = thread;
-        let now = Some(now);
-        if now == self.store.language {
-            return;
+        if self.language_threads.len() > LANGUAGE_THREADS {
+            self.language_threads.clear();
         }
-        let before = std::mem::replace(&mut self.store.language, now);
-        if let Some(layout) = self.store.language.as_ref().and_then(|l| l.layout()) {
-            log::info!("keyboard layout: {} ({})", layout.code, layout.name);
+        let previous = self.language_threads.insert(thread, now.current);
+        let popup = switched && previous.is_some_and(|layout| layout != now.current);
+        if self.store.language.as_ref() != Some(&now) {
+            self.store.language = Some(now);
+            if let Some(layout) = self.store.language.as_ref().and_then(|l| l.layout()) {
+                log::info!("keyboard layout: {} ({})", layout.code, layout.name);
+            }
+            self.refresh();
         }
-        self.refresh();
-        let (Some(before), Some(now)) = (before, &self.store.language) else {
-            return;
-        };
-        if before.current != now.current
-            && same_thread
-            && let Some(layout) = now.layout()
-        {
+        if popup && let Some(layout) = self.store.language.as_ref().and_then(|l| l.layout()) {
             let text = layout.code.clone();
             self.activity(
                 Kind::LanguageChanged,
@@ -1291,13 +1291,13 @@ impl App {
             self.update_fullscreen();
             self.raise_islands();
             self.update_window();
-            self.update_language();
+            self.update_language(false);
         } else if kind == winevents::MOVED {
             self.update_fullscreen();
         } else if kind == winevents::RENAMED {
             self.update_window();
         } else {
-            self.update_language();
+            self.update_language(false);
         }
     }
 
@@ -2447,7 +2447,7 @@ impl App {
                     return true;
                 }
                 window::WM_APP_LANGUAGE => {
-                    self.update_language();
+                    self.update_language(false);
                     return true;
                 }
                 window::WM_APP_GESTURE => {
@@ -2566,7 +2566,7 @@ impl App {
             LANGUAGE_TIMER => {
                 // SAFETY: this countdown fires once.
                 let _ = unsafe { KillTimer(controller, LANGUAGE_TIMER) };
-                self.update_language();
+                self.update_language(true);
             }
             SESSION_TIMER => {
                 // SAFETY: this countdown fires once; watching arms it again.
@@ -2685,7 +2685,7 @@ pub fn run(config: Config) -> Result<()> {
         own_accent: tokens::get().color.ink.primary,
         views: HashMap::new(),
         icons: HashMap::new(),
-        language_thread: 0,
+        language_threads: HashMap::new(),
         locks: Locks::read(),
         hidden: false,
         tray: None,
