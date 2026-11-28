@@ -19,6 +19,7 @@ use nutch_core::fullscreen;
 use nutch_core::geometry::scale_for_dpi;
 use nutch_core::hit::{Button, PointerEvent};
 use nutch_core::island::{Direction, Effect, Event, Visible};
+use nutch_core::layout_keys;
 use nutch_core::media::Media;
 use nutch_core::msg::Msg;
 use nutch_core::notifications;
@@ -238,6 +239,8 @@ struct App {
     locks: Locks,
     /// The layout each thread had when last read; Windows keeps one per thread.
     language_threads: HashMap<u32, isize>,
+    /// Whether the keys held make a layout switch combination.
+    layout_combo: layout_keys::Combo,
     /// One icon per executable path, for the active window.
     icons: HashMap<String, Option<Arc<Pixels>>>,
     /// The view each monitor showed last, by device name.
@@ -1222,7 +1225,7 @@ impl App {
     }
 
     /// Rereads the keyboard layout. `switched` is true only right after a
-    /// switch action: a switch key combination released (see `keys`) or a
+    /// switch action: a switch key combination released (`layout_keys`) or a
     /// layout picked in the Controls view. Only then does a change show the
     /// popup. Windows keeps a layout per thread, so a change of window (a
     /// workspace switch among them), a late focus event or the shell's report
@@ -2472,12 +2475,17 @@ impl App {
             }
         }
         if message.message == WM_INPUT {
-            if let Some(key) = keys::released(message.lParam) {
-                if keys::may_switch_layout(key) {
-                    self.arm(LANGUAGE_TIMER, LANGUAGE_DELAY_MS);
-                }
-                if lock_keys::may_change(key) {
-                    self.arm(LOCK_TIMER, LOCK_DELAY_MS);
+            if let Some((key, up)) = keys::event(message.lParam) {
+                let layout_key = keys::layout_key(key);
+                if !up {
+                    self.layout_combo.down(layout_key);
+                } else {
+                    if self.layout_combo.up(layout_key) {
+                        self.arm(LANGUAGE_TIMER, LANGUAGE_DELAY_MS);
+                    }
+                    if lock_keys::may_change(key) {
+                        self.arm(LOCK_TIMER, LOCK_DELAY_MS);
+                    }
                 }
             }
             // Dispatched too, so the system can release the input.
@@ -2686,6 +2694,7 @@ pub fn run(config: Config) -> Result<()> {
         views: HashMap::new(),
         icons: HashMap::new(),
         language_threads: HashMap::new(),
+        layout_combo: layout_keys::Combo::default(),
         locks: Locks::read(),
         hidden: false,
         tray: None,

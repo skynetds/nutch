@@ -18,6 +18,7 @@ pub mod gpu;
 pub mod hit;
 pub mod hotkey;
 pub mod island;
+pub mod layout_keys;
 pub mod media;
 pub mod menu;
 pub mod msg;
