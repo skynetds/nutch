@@ -8,8 +8,8 @@
 use nutch_core::layout_keys;
 use windows::Win32::Foundation::{HWND, LPARAM};
 use windows::Win32::UI::Input::KeyboardAndMouse::{
-    VIRTUAL_KEY, VK_CONTROL, VK_LCONTROL, VK_LMENU, VK_LSHIFT, VK_LWIN, VK_MENU, VK_RCONTROL,
-    VK_RMENU, VK_RSHIFT, VK_RWIN, VK_SHIFT, VK_SPACE,
+    GetAsyncKeyState, VIRTUAL_KEY, VK_CONTROL, VK_LCONTROL, VK_LMENU, VK_LSHIFT, VK_LWIN, VK_MENU,
+    VK_RCONTROL, VK_RMENU, VK_RSHIFT, VK_RWIN, VK_SHIFT, VK_SPACE,
 };
 use windows::Win32::UI::Input::{
     GetRawInputData, HRAWINPUT, RAWINPUT, RAWINPUTDEVICE, RAWINPUTHEADER, RID_INPUT,
@@ -68,4 +68,14 @@ pub fn layout_key(key: VIRTUAL_KEY) -> layout_keys::Key {
         VIRTUAL_KEY(0x00 | 0xE8 | 0xFF) => Key::Mask,
         _ => Key::Other,
     }
+}
+
+/// Whether Win, Alt, Shift or Ctrl is physically held now. Asked of the
+/// keyboard state, because Windows does not always report the release of Win
+/// after its own Win+Space.
+pub fn modifier_held() -> bool {
+    [VK_LWIN, VK_RWIN, VK_MENU, VK_SHIFT, VK_CONTROL]
+        .into_iter()
+        // SAFETY: no preconditions.
+        .any(|key| unsafe { GetAsyncKeyState(i32::from(key.0)) } < 0)
 }

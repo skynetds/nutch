@@ -43,14 +43,14 @@ impl Combo {
         self.hold(key, true);
     }
 
-    /// A key went up. True when this release completes a switch: a switch
-    /// combination was pressed and now none of its modifiers is held. Windows
-    /// applies a Win+Space switch only when Win goes up, so reading the layout
-    /// at the first release (Space, with Win still held) would see the old one.
+    /// A key went up. True when this is the first release after a switch
+    /// combination was pressed. Windows does not always report the release of
+    /// Win after its own Win+Space, so the caller does not wait to see it: it
+    /// waits until no modifier is physically held before reading the layout,
+    /// since Windows applies a Win+Space switch only when Win goes up.
     pub fn up(&mut self, key: Key) -> bool {
         self.hold(key, false);
-        let held = self.win || self.alt || self.shift || self.ctrl;
-        let switched = self.armed && !held;
+        let switched = self.armed && key != Key::Other && key != Key::Mask;
         if switched {
             self.armed = false;
         }
@@ -95,10 +95,10 @@ mod tests {
 
     #[test]
     fn switch_combinations_count() {
-        // It counts when the last key of the combination goes up.
+        // It counts at the first release of the combination.
         assert_eq!(
             play(&[(Win, true), (Space, true), (Space, false), (Win, false)]),
-            [false, true]
+            [true, false]
         );
         assert_eq!(
             play(&[(Win, true), (Space, true), (Win, false), (Space, false)]),
@@ -106,29 +106,41 @@ mod tests {
         );
         assert_eq!(
             play(&[(Alt, true), (Shift, true), (Shift, false), (Alt, false)]),
-            [false, true]
+            [true, false]
         );
         assert_eq!(
             play(&[(Shift, true), (Alt, true), (Alt, false), (Shift, false)]),
-            [false, true]
+            [true, false]
         );
         assert_eq!(
             play(&[(Ctrl, true), (Shift, true), (Ctrl, false), (Shift, false)]),
-            [false, true]
+            [true, false]
         );
-        // Windows' mask key before Win goes up does not cancel it.
+        // Win's release never seen: the combination is not left pending, so a
+        // later key cannot spoil the next one.
         assert_eq!(
             play(&[
                 (Win, true),
                 (Space, true),
                 (Space, false),
+                (Other, true),
+                (Other, false)
+            ]),
+            [true, false]
+        );
+        // Windows' mask key does not count as a release or cancel it.
+        assert_eq!(
+            play(&[
+                (Win, true),
+                (Space, true),
                 (Mask, true),
                 (Mask, false),
+                (Space, false),
                 (Win, false)
             ]),
-            [false, false, true]
+            [false, true, false]
         );
-        // Win held for several presses of Space: once, when Win goes up.
+        // Win held for several presses of Space: each press counts.
         assert_eq!(
             play(&[
                 (Win, true),
@@ -138,7 +150,7 @@ mod tests {
                 (Space, false),
                 (Win, false)
             ]),
-            [false, false, true]
+            [true, true, false]
         );
     }
 

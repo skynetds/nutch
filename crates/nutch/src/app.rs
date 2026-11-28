@@ -102,6 +102,9 @@ const GHOST_TIMER: usize = 4;
 /// effect.
 const LANGUAGE_TIMER: usize = 5;
 const LANGUAGE_DELAY_MS: u32 = 80;
+/// How many times, a delay apart, a layout read after switch keys waits for
+/// the modifiers to be let go (about 3 s).
+const LANGUAGE_WAITS: u32 = 40;
 /// Threads remembered for their layout before the list starts afresh.
 const LANGUAGE_THREADS: usize = 256;
 /// One-shot controller timer that reads the lock keys once they have changed.
@@ -241,6 +244,9 @@ struct App {
     language_threads: HashMap<u32, isize>,
     /// Whether the keys held make a layout switch combination.
     layout_combo: layout_keys::Combo,
+    /// After switch keys: how many times the layout read has waited for the
+    /// modifiers to be let go.
+    layout_waits: Option<u32>,
     /// One icon per executable path, for the active window.
     icons: HashMap<String, Option<Arc<Pixels>>>,
     /// The view each monitor showed last, by device name.
@@ -2495,6 +2501,7 @@ impl App {
                 } else {
                     if self.layout_combo.up(layout_key) {
                         log::info!("keyboard layout: switch keys released, reading the layout");
+                        self.layout_waits = Some(0);
                         self.arm(LANGUAGE_TIMER, LANGUAGE_DELAY_MS);
                     }
                     if lock_keys::may_change(key) {
@@ -2588,6 +2595,17 @@ impl App {
             LANGUAGE_TIMER => {
                 // SAFETY: this countdown fires once.
                 let _ = unsafe { KillTimer(controller, LANGUAGE_TIMER) };
+                // After switch keys, Windows applies the layout only once Win
+                // (or Alt, Ctrl, Shift) is up, so wait for that, briefly.
+                if let Some(waits) = self.layout_waits
+                    && waits < LANGUAGE_WAITS
+                    && keys::modifier_held()
+                {
+                    self.layout_waits = Some(waits + 1);
+                    self.arm(LANGUAGE_TIMER, LANGUAGE_DELAY_MS);
+                    return;
+                }
+                self.layout_waits = None;
                 self.update_language(true);
             }
             SESSION_TIMER => {
@@ -2709,6 +2727,7 @@ pub fn run(config: Config) -> Result<()> {
         icons: HashMap::new(),
         language_threads: HashMap::new(),
         layout_combo: layout_keys::Combo::default(),
+        layout_waits: None,
         locks: Locks::read(),
         hidden: false,
         tray: None,
