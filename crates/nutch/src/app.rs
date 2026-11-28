@@ -2489,6 +2489,8 @@ impl App {
                     self.layout_combo.down(layout_key);
                     if !armed && self.layout_combo.armed() {
                         log::info!("keyboard layout: switch keys pressed");
+                    } else if armed && !self.layout_combo.armed() {
+                        log::info!("keyboard layout: switch cancelled by key {:#04x}", key.0);
                     }
                 } else {
                     if self.layout_combo.up(layout_key) {

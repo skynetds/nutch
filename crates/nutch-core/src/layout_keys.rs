@@ -11,6 +11,10 @@ pub enum Key {
     Ctrl,
     Space,
     Other,
+    /// Not a real key: the "mask" key Windows (and tools such as PowerToys)
+    /// send so that releasing Win or Alt after a shortcut does not open the
+    /// Start menu or a menu bar. It must not end a combination.
+    Mask,
 }
 
 /// Follows the held modifiers and whether a switch combination was pressed.
@@ -28,6 +32,7 @@ impl Combo {
     /// A key went down (also its auto-repeat).
     pub fn down(&mut self, key: Key) {
         match key {
+            Key::Mask => return,
             Key::Space if self.win => self.armed = true,
             Key::Shift if self.alt || self.ctrl => self.armed = true,
             Key::Alt | Key::Ctrl if self.shift => self.armed = true,
@@ -63,7 +68,7 @@ impl Combo {
             Key::Alt => self.alt = down,
             Key::Shift => self.shift = down,
             Key::Ctrl => self.ctrl = down,
-            Key::Space | Key::Other => {}
+            Key::Space | Key::Other | Key::Mask => {}
         }
     }
 }
@@ -110,6 +115,18 @@ mod tests {
         assert_eq!(
             play(&[(Ctrl, true), (Shift, true), (Ctrl, false), (Shift, false)]),
             [false, true]
+        );
+        // Windows' mask key before Win goes up does not cancel it.
+        assert_eq!(
+            play(&[
+                (Win, true),
+                (Space, true),
+                (Space, false),
+                (Mask, true),
+                (Mask, false),
+                (Win, false)
+            ]),
+            [false, false, true]
         );
         // Win held for several presses of Space: once, when Win goes up.
         assert_eq!(

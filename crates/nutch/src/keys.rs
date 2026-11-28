@@ -63,6 +63,9 @@ pub fn layout_key(key: VIRTUAL_KEY) -> layout_keys::Key {
         VK_SHIFT | VK_LSHIFT | VK_RSHIFT => Key::Shift,
         VK_CONTROL | VK_LCONTROL | VK_RCONTROL => Key::Ctrl,
         VK_SPACE => Key::Space,
+        // No key has these: 0xFF is "no mapping", 0xE8 is unassigned, and both
+        // are sent to mask a Win or Alt release.
+        VIRTUAL_KEY(0x00 | 0xE8 | 0xFF) => Key::Mask,
         _ => Key::Other,
     }
 }
