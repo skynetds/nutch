@@ -45,8 +45,9 @@ use windows::Win32::System::WinRT::{
     CreateDispatcherQueueController, DQTAT_COM_STA, DQTYPE_THREAD_CURRENT, DispatcherQueueOptions,
 };
 use windows::Win32::UI::WindowsAndMessaging::{
-    DispatchMessageW, GetCursorPos, GetMessageW, KillTimer, MSG, PostQuitMessage, SetTimer,
-    TranslateMessage, WM_CHAR, WM_HOTKEY, WM_INPUT, WM_MOUSEMOVE, WM_SYSCHAR, WM_TIMER,
+    DispatchMessageW, GetCursorPos, GetForegroundWindow, GetMessageW, KillTimer, MSG,
+    PostQuitMessage, SetTimer, TranslateMessage, WM_CHAR, WM_HOTKEY, WM_INPUT, WM_MOUSEMOVE,
+    WM_SYSCHAR, WM_TIMER,
 };
 use windows::core::Result;
 
@@ -102,9 +103,11 @@ const GHOST_TIMER: usize = 4;
 /// effect.
 const LANGUAGE_TIMER: usize = 5;
 const LANGUAGE_DELAY_MS: u32 = 80;
-/// A layout change seen this soon after another window came to the front (by a
-/// shell report or a focus event) is that window's layout, not a switch.
-const SHELL_SWITCH_QUIET_MS: u64 = 300;
+/// How long a window must stay in front to count as the window in front. A
+/// layout change seen while a newer window has been in front for less is that
+/// window's layout coming in, not a switch; a window in front for less that
+/// gives way again (the Win+Space switcher) is not a change of window.
+const WINDOW_SETTLE_MS: u64 = 300;
 /// How many times, a delay apart, a layout read after switch keys waits for
 /// the modifiers to be let go (about 3 s).
 const LANGUAGE_WAITS: u32 = 40;
@@ -250,11 +253,12 @@ struct App {
     /// After switch keys: how many times the layout read has waited for the
     /// modifiers to be let go.
     layout_waits: Option<u32>,
-    /// When (`now_ms`) another window last came to the front.
-    foreground_at: u64,
-    /// When the switch being read was noticed; a change of window after it
-    /// means the read is not of a switch.
-    layout_switch_at: u64,
+    /// The window in front and since when (`now_ms`).
+    foreground: (isize, u64),
+    /// The last window that stayed in front for `WINDOW_SETTLE_MS`. A window
+    /// that flashes in front for less (the Win+Space switcher) does not
+    /// replace it.
+    settled_foreground: isize,
     /// One icon per executable path, for the active window.
     icons: HashMap<String, Option<Arc<Pixels>>>,
     /// The view each monitor showed last, by device name.
@@ -535,7 +539,6 @@ impl App {
             }
             Action::Layout(layout) => {
                 language::switch(layout);
-                self.layout_switch_at = self.now_ms();
                 self.arm(LANGUAGE_TIMER, LANGUAGE_DELAY_MS);
             }
             Action::Media(command) => {
@@ -1239,16 +1242,37 @@ impl App {
         }
     }
 
-    /// Rereads the keyboard layout. `switched` is true only right after a
-    /// switch with no change of window since: a focus event or a shell report
-    /// while the same window has stayed in front (how Win+Space, whose keys
-    /// Windows keeps to itself, is noticed), Alt+Shift or Ctrl+Shift released
-    /// (`layout_keys`), or a layout picked in the Controls view. Only then does a change show the
-    /// popup. Windows keeps a layout per thread and updates a window's only
-    /// once it is active, so a change of window (a workspace switch among
-    /// them) must not count as a switch. Each thread's last layout is
-    /// remembered, and the popup needs the layout of the thread read to differ
-    /// from it.
+    /// Follows the window in front, for `window_settled`.
+    fn note_foreground(&mut self) {
+        let now = self.now_ms();
+        // SAFETY: no preconditions.
+        let window = unsafe { GetForegroundWindow() }.0 as isize;
+        let (current, since) = self.foreground;
+        if window != current {
+            if now.saturating_sub(since) >= WINDOW_SETTLE_MS {
+                self.settled_foreground = current;
+            }
+            self.foreground = (window, now);
+        }
+    }
+
+    /// Whether the window in front is the settled one: in front for
+    /// `WINDOW_SETTLE_MS`, or back after another window flashed in front.
+    fn window_settled(&self) -> bool {
+        let (window, since) = self.foreground;
+        self.now_ms().saturating_sub(since) >= WINDOW_SETTLE_MS || window == self.settled_foreground
+    }
+
+    /// Rereads the keyboard layout. `switched` is true only for a likely
+    /// switch: a focus event or a shell report while the settled window is in
+    /// front (`window_settled`), which is how Win+Space is noticed since
+    /// Windows keeps its keys to itself; Alt+Shift or Ctrl+Shift released
+    /// (`layout_keys`); or a layout picked in the Controls view. Only then
+    /// does a change show the popup. Windows keeps a layout per thread and
+    /// updates a window's only once it is active, so a change of window (a
+    /// workspace switch among them) must not count as a switch. Each thread's
+    /// last layout is remembered, and the popup needs the layout of the
+    /// thread read to differ from it.
     fn update_language(&mut self, switched: bool) {
         let activity = self.config.activities.language_changed.enabled;
         let listed = self
@@ -1310,7 +1334,7 @@ impl App {
 
     fn win_event(&mut self, kind: usize) {
         if kind == winevents::FOREGROUND {
-            self.foreground_at = self.now_ms();
+            self.note_foreground();
             // Another window took the keyboard: the line is given up.
             if self.typing.as_ref().is_some_and(|(_, input)| input.lost()) {
                 self.typed('\u{1b}');
@@ -1331,8 +1355,7 @@ impl App {
             // layout change seen here is a switch made in that window. This is
             // how a Win+Space switch is noticed, since Windows keeps its keys
             // from raw input and sends no shell report for it.
-            let settled = self.now_ms().saturating_sub(self.foreground_at) >= SHELL_SWITCH_QUIET_MS;
-            self.update_language(settled);
+            self.update_language(self.window_settled());
         }
     }
 
@@ -2486,9 +2509,7 @@ impl App {
                     // (Win+Space among them, whose keys Windows keeps to
                     // itself), but also the layout of a window that has just
                     // come to the front. Only the first is a switch.
-                    let now = self.now_ms();
-                    let window_changed =
-                        now.saturating_sub(self.foreground_at) < SHELL_SWITCH_QUIET_MS;
+                    let window_changed = !self.window_settled();
                     log::info!(
                         "keyboard layout: shell reported a change{}",
                         if window_changed {
@@ -2500,8 +2521,6 @@ impl App {
                     if window_changed {
                         self.update_language(false);
                     } else {
-                        self.layout_switch_at = now;
-                        self.layout_switch_at = self.now_ms();
                         self.layout_waits = Some(0);
                         self.arm(LANGUAGE_TIMER, LANGUAGE_DELAY_MS);
                     }
@@ -2647,8 +2666,7 @@ impl App {
                     return;
                 }
                 self.layout_waits = None;
-                let window_changed = self.foreground_at > self.layout_switch_at;
-                self.update_language(!window_changed);
+                self.update_language(self.window_settled());
             }
             SESSION_TIMER => {
                 // SAFETY: this countdown fires once; watching arms it again.
@@ -2770,8 +2788,8 @@ pub fn run(config: Config) -> Result<()> {
         language_threads: HashMap::new(),
         layout_combo: layout_keys::Combo::default(),
         layout_waits: None,
-        foreground_at: 0,
-        layout_switch_at: 0,
+        foreground: (0, 0),
+        settled_foreground: 0,
         locks: Locks::read(),
         hidden: false,
         tray: None,
