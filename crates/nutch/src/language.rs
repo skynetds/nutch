@@ -3,7 +3,7 @@
 //! key is released (see `keys`); never polled.
 
 use nutch_core::store::{Language, Layout};
-use windows::Win32::Foundation::{HWND, LPARAM, WPARAM};
+use windows::Win32::Foundation::{LPARAM, WPARAM};
 use windows::Win32::Globalization::{
     GetLocaleInfoEx, LCIDToLocaleName, LOCALE_ALLOW_NEUTRAL_NAMES, LOCALE_SISO3166CTRYNAME,
     LOCALE_SLOCALIZEDDISPLAYNAME,
@@ -15,8 +15,10 @@ use windows::Win32::UI::WindowsAndMessaging::{
 };
 use windows::core::HSTRING;
 
-/// The layout in front and the installed ones.
-pub fn read() -> Option<Language> {
+/// The layout in front and the installed ones, with the thread it belongs to.
+/// A layout is a thread's, so the same thread with another layout is a switch,
+/// and another thread is a change of window.
+pub fn read() -> Option<(Language, u32)> {
     // The window with the focus, which in packaged apps belongs to another
     // thread than the window in front.
     let mut gui = GUITHREADINFO {
@@ -24,12 +26,13 @@ pub fn read() -> Option<Language> {
         ..Default::default()
     };
     // SAFETY: a sized out structure; the other calls have no preconditions.
-    let current = unsafe {
+    let (current, thread) = unsafe {
         let window = match GetGUIThreadInfo(0, &mut gui) {
             Ok(()) if !gui.hwndFocus.0.is_null() => gui.hwndFocus,
             _ => GetForegroundWindow(),
         };
-        GetKeyboardLayout(GetWindowThreadProcessId(window, None))
+        let thread = GetWindowThreadProcessId(window, None);
+        (GetKeyboardLayout(thread), thread)
     };
     // Console windows do not tell; the last known layout stays.
     if current.0.is_null() {
@@ -39,10 +42,11 @@ pub fn read() -> Option<Language> {
     if layouts.is_empty() {
         return None;
     }
-    Some(Language {
+    let language = Language {
         current: current.0 as isize,
         layouts,
-    })
+    };
+    Some((language, thread))
 }
 
 fn installed() -> Vec<HKL> {
@@ -90,10 +94,4 @@ pub fn switch(layout: isize) {
     if let Err(err) = result {
         log::warn!("cannot switch the layout: {err}");
     }
-}
-
-/// The window in front, to tell a switch from a change of window.
-pub fn foreground() -> HWND {
-    // SAFETY: no preconditions.
-    unsafe { GetForegroundWindow() }
 }

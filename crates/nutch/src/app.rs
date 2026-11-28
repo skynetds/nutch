@@ -234,8 +234,10 @@ struct App {
     menu: Option<(menu::Popup, Option<Paint>)>,
     /// The lock keys as last read.
     locks: Locks,
-    /// The window the layout was last read from.
-    language_window: HWND,
+    /// The thread whose layout was last read.
+    language_thread: u32,
+    /// Where the pointer was at the last wheel turn over an island.
+    wheel_at: Option<(i32, i32)>,
     /// One icon per executable path, for the active window.
     icons: HashMap<String, Option<Arc<Pixels>>>,
     /// The view each monitor showed last, by device name.
@@ -335,7 +337,7 @@ impl App {
         self.refresh();
         self.update_fullscreen();
         self.update_window();
-        self.update_language(false);
+        self.update_language();
         for index in 0..self.islands.len() {
             if stashed.contains(&self.islands[index].device) {
                 self.event(index, Event::StashHotkey);
@@ -1219,9 +1221,12 @@ impl App {
         }
     }
 
-    /// Rereads the keyboard layout. `switched` is the shell saying the user
-    /// changed it; otherwise a change in the same window counts as one too.
-    fn update_language(&mut self, switched: bool) {
+    /// Rereads the keyboard layout. A change counts as a switch, with a popup,
+    /// only when the layout's thread is the one read before: Windows keeps a
+    /// layout per thread, so after a change of window (a workspace switch
+    /// among them) another layout is not a switch, even when the shell or a
+    /// late focus event reports it.
+    fn update_language(&mut self) {
         let activity = self.config.activities.language_changed.enabled;
         let listed = self
             .config
@@ -1231,12 +1236,11 @@ impl App {
         if !listed && !providers::used(&self.config, "language") && activity == Some(false) {
             return;
         }
-        let window = language::foreground();
-        let same_window = window == self.language_window;
-        self.language_window = window;
-        let Some(now) = language::read() else {
+        let Some((now, thread)) = language::read() else {
             return;
         };
+        let same_thread = thread == self.language_thread;
+        self.language_thread = thread;
         let now = Some(now);
         if now == self.store.language {
             return;
@@ -1250,7 +1254,7 @@ impl App {
             return;
         };
         if before.current != now.current
-            && (switched || same_window)
+            && same_thread
             && let Some(layout) = now.layout()
         {
             let text = layout.code.clone();
@@ -1289,13 +1293,13 @@ impl App {
             self.update_fullscreen();
             self.raise_islands();
             self.update_window();
-            self.update_language(false);
+            self.update_language();
         } else if kind == winevents::MOVED {
             self.update_fullscreen();
         } else if kind == winevents::RENAMED {
             self.update_window();
         } else {
-            self.update_language(false);
+            self.update_language();
         }
     }
 
@@ -2261,6 +2265,7 @@ impl App {
                 Event::PointerLeave
             }
             PointerEvent::Wheel { delta } => {
+                self.wheel_at = gestures::cursor();
                 let action = self.paint.as_ref().and_then(|paint| {
                     let shared = Shared {
                         compositor: &self.compositor,
@@ -2445,7 +2450,7 @@ impl App {
                     return true;
                 }
                 window::WM_APP_LANGUAGE => {
-                    self.update_language(true);
+                    self.update_language();
                     return true;
                 }
                 window::WM_APP_GESTURE => {
@@ -2564,7 +2569,7 @@ impl App {
             LANGUAGE_TIMER => {
                 // SAFETY: this countdown fires once.
                 let _ = unsafe { KillTimer(controller, LANGUAGE_TIMER) };
-                self.update_language(false);
+                self.update_language();
             }
             SESSION_TIMER => {
                 // SAFETY: this countdown fires once; watching arms it again.
@@ -2582,7 +2587,18 @@ impl App {
                 if id < COLLAPSE_TIMER {
                     self.event(id - HOVER_TIMER, Event::HoverElapsed);
                 } else if id < REVEAL_TIMER {
-                    self.event(id - COLLAPSE_TIMER, Event::CollapseElapsed);
+                    let island = id - COLLAPSE_TIMER;
+                    // A turn of the wheel to a smaller view leaves the pointer
+                    // outside the island without it moving: it closes only
+                    // once the pointer has moved.
+                    if self.wheel_at.is_some() && self.wheel_at == gestures::cursor() {
+                        if let Some(window) = self.islands.get(island) {
+                            window.delay_collapse(&self.config);
+                        }
+                    } else {
+                        self.wheel_at = None;
+                        self.event(island, Event::CollapseElapsed);
+                    }
                 } else {
                     self.event(id - REVEAL_TIMER, Event::RevealElapsed);
                 }
@@ -2683,7 +2699,8 @@ pub fn run(config: Config) -> Result<()> {
         own_accent: tokens::get().color.ink.primary,
         views: HashMap::new(),
         icons: HashMap::new(),
-        language_window: HWND::default(),
+        language_thread: 0,
+        wheel_at: None,
         locks: Locks::read(),
         hidden: false,
         tray: None,

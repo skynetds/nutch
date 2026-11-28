@@ -488,6 +488,14 @@ impl IslandWindow {
         Ok(())
     }
 
+    /// Waits the close delay again before collapsing.
+    pub fn delay_collapse(&self, config: &Config) {
+        self.timer(
+            COLLAPSE_TIMER,
+            Some(config.behavior.collapse_delay.as_millis()),
+        );
+    }
+
     fn timer(&self, base: usize, delay_ms: Option<u64>) {
         let id = base + self.index;
         // SAFETY: timers on our own window.
