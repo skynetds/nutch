@@ -45,9 +45,9 @@ use windows::Win32::System::WinRT::{
     CreateDispatcherQueueController, DQTAT_COM_STA, DQTYPE_THREAD_CURRENT, DispatcherQueueOptions,
 };
 use windows::Win32::UI::WindowsAndMessaging::{
-    DispatchMessageW, GetCursorPos, GetForegroundWindow, GetMessageW, KillTimer, MSG,
-    PostQuitMessage, SetTimer, TranslateMessage, WM_CHAR, WM_HOTKEY, WM_INPUT, WM_MOUSEMOVE,
-    WM_SYSCHAR, WM_TIMER,
+    DispatchMessageW, GetCursorPos, GetForegroundWindow, GetMessageW, GetWindowThreadProcessId,
+    KillTimer, MSG, PostQuitMessage, SetTimer, TranslateMessage, WM_CHAR, WM_HOTKEY, WM_INPUT,
+    WM_MOUSEMOVE, WM_SYSCHAR, WM_TIMER,
 };
 use windows::core::Result;
 
@@ -1242,7 +1242,7 @@ impl App {
         }
     }
 
-    /// Follows the window in front, for `window_settled`.
+    /// Follows the window in front, for `settled_window`.
     fn note_foreground(&mut self) {
         let now = self.now_ms();
         // SAFETY: no preconditions.
@@ -1256,24 +1256,31 @@ impl App {
         }
     }
 
-    /// Whether the window in front is the settled one: in front for
-    /// `WINDOW_SETTLE_MS`, or back after another window flashed in front.
-    fn window_settled(&self) -> bool {
+    /// The settled window: the one in front if it has been there for
+    /// `WINDOW_SETTLE_MS`, else the last one that was.
+    fn settled_window(&self) -> isize {
         let (window, since) = self.foreground;
-        self.now_ms().saturating_sub(since) >= WINDOW_SETTLE_MS || window == self.settled_foreground
+        if self.now_ms().saturating_sub(since) >= WINDOW_SETTLE_MS {
+            window
+        } else {
+            self.settled_foreground
+        }
     }
 
-    /// Rereads the keyboard layout. `switched` is true only for a likely
-    /// switch: a focus event or a shell report while the settled window is in
-    /// front (`window_settled`), which is how Win+Space is noticed since
-    /// Windows keeps its keys to itself; Alt+Shift or Ctrl+Shift released
-    /// (`layout_keys`); or a layout picked in the Controls view. Only then
-    /// does a change show the popup. Windows keeps a layout per thread and
-    /// updates a window's only once it is active, so a change of window (a
-    /// workspace switch among them) must not count as a switch. Each thread's
-    /// last layout is remembered, and the popup needs the layout of the
-    /// thread read to differ from it.
-    fn update_language(&mut self, switched: bool) {
+    /// Rereads the keyboard layout, from any event that may follow a change:
+    /// a window or focus event, the shell's report, switch keys or the
+    /// Controls view. `may_pop` is false only for the first read at start.
+    ///
+    /// A change shows the popup only when it is the settled window's thread
+    /// whose layout changed (`settled_window`), so a switch made where the
+    /// user is working. Windows keeps a layout per thread and gives a window
+    /// the current one only once it is active, so a window just come to the
+    /// front (a workspace switch among them) changes layout too; it is not
+    /// settled yet, so that doesn't pop. Which event notices the change first
+    /// does not matter: Win+Space sends no keys to Nutch and briefly brings
+    /// Windows' switcher to the front. Each thread's last layout is
+    /// remembered, and the popup needs the layout to differ from it.
+    fn update_language(&mut self, may_pop: bool) {
         let activity = self.config.activities.language_changed.enabled;
         let listed = self
             .config
@@ -1290,12 +1297,16 @@ impl App {
             self.language_threads.clear();
         }
         let previous = self.language_threads.insert(thread, now.current);
+        let settled = HWND(self.settled_window() as *mut _);
+        // SAFETY: no preconditions; a window that is gone gives thread 0.
+        let settled_thread = unsafe { GetWindowThreadProcessId(settled, None) };
+        let switched = may_pop && settled_thread != 0 && settled_thread == thread;
         let popup = switched && previous.is_some_and(|layout| layout != now.current);
         // Logged only when the thread's layout changed, as focus events come
         // often.
         if previous != Some(now.current) {
             log::info!(
-                "keyboard layout: thread {thread} has {:#x}, had {:?}; counted as a switch: {switched}, popup: {popup}",
+                "keyboard layout: thread {thread} has {:#x}, had {:?}; settled window's thread {settled_thread}; popup: {popup}",
                 now.current,
                 previous.map(|layout| format!("{layout:#x}")),
             );
@@ -1345,17 +1356,13 @@ impl App {
             self.update_fullscreen();
             self.raise_islands();
             self.update_window();
-            self.update_language(false);
+            self.update_language(true);
         } else if kind == winevents::MOVED {
             self.update_fullscreen();
         } else if kind == winevents::RENAMED {
             self.update_window();
         } else {
-            // A focus event with the same window in front for a while: a
-            // layout change seen here is a switch made in that window. This is
-            // how a Win+Space switch is noticed, since Windows keeps its keys
-            // from raw input and sends no shell report for it.
-            self.update_language(self.window_settled());
+            self.update_language(true);
         }
     }
 
@@ -2505,25 +2512,8 @@ impl App {
                     return true;
                 }
                 window::WM_APP_LANGUAGE => {
-                    // The shell reports a switch made in the window in front
-                    // (Win+Space among them, whose keys Windows keeps to
-                    // itself), but also the layout of a window that has just
-                    // come to the front. Only the first is a switch.
-                    let window_changed = !self.window_settled();
-                    log::info!(
-                        "keyboard layout: shell reported a change{}",
-                        if window_changed {
-                            " right after a change of window"
-                        } else {
-                            ""
-                        }
-                    );
-                    if window_changed {
-                        self.update_language(false);
-                    } else {
-                        self.layout_waits = Some(0);
-                        self.arm(LANGUAGE_TIMER, LANGUAGE_DELAY_MS);
-                    }
+                    log::info!("keyboard layout: shell reported a change");
+                    self.update_language(true);
                     return true;
                 }
                 window::WM_APP_GESTURE => {
@@ -2666,7 +2656,7 @@ impl App {
                     return;
                 }
                 self.layout_waits = None;
-                self.update_language(self.window_settled());
+                self.update_language(true);
             }
             SESSION_TIMER => {
                 // SAFETY: this countdown fires once; watching arms it again.
