@@ -19,6 +19,7 @@ pub mod hit;
 pub mod hotkey;
 pub mod island;
 pub mod layout_keys;
+pub mod layout_label;
 pub mod media;
 pub mod menu;
 pub mod msg;

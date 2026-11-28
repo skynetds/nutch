@@ -19,7 +19,6 @@ use nutch_core::fullscreen;
 use nutch_core::geometry::scale_for_dpi;
 use nutch_core::hit::{Button, PointerEvent};
 use nutch_core::island::{Direction, Effect, Event, Visible};
-use nutch_core::layout_keys;
 use nutch_core::media::Media;
 use nutch_core::msg::Msg;
 use nutch_core::notifications;
@@ -34,6 +33,7 @@ use nutch_core::surface::wants_acrylic;
 use nutch_core::tokens::{self, Rgb};
 use nutch_core::updates::{self, Package, Source};
 use nutch_core::workspaces;
+use nutch_core::{layout_keys, layout_label};
 use nutch_providers::audio;
 use nutch_providers::shell_icon;
 use nutch_providers::tray as tray_icons;
@@ -1290,9 +1290,10 @@ impl App {
         if !listed && !providers::used(&self.config, "language") && activity == Some(false) {
             return;
         }
-        let Some((now, thread)) = language::read() else {
+        let Some((mut now, thread)) = language::read() else {
             return;
         };
+        layout_label::label(&mut now.layouts, &self.config.widgets.language.labels);
         if self.language_threads.len() > LANGUAGE_THREADS {
             self.language_threads.clear();
         }
@@ -1314,7 +1315,12 @@ impl App {
         if self.store.language.as_ref() != Some(&now) {
             self.store.language = Some(now);
             if let Some(layout) = self.store.language.as_ref().and_then(|l| l.layout()) {
-                log::info!("keyboard layout: {} ({})", layout.code, layout.name);
+                log::info!(
+                    "keyboard layout: {} ({}, keyboard \"{}\")",
+                    layout.code,
+                    layout.name,
+                    layout.keyboard
+                );
             }
             self.refresh();
         }

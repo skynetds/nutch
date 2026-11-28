@@ -914,6 +914,10 @@ impl Default for Battery {
 pub struct Language {
     /// Show the code on the first layout too.
     pub always_show: bool,
+    /// Keyboard layout name, as Windows has it (such as "United Kingdom"), to
+    /// the label shown for it. Without one, a layout shows its country code,
+    /// or a short form of its keyboard's name where two share a code.
+    pub labels: BTreeMap<String, String>,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]

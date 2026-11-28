@@ -144,7 +144,8 @@
           "green": true
         },
         "language": {
-          "always_show": false
+          "always_show": false,
+          "labels": {}
         },
         "media": {
           "pause_others": true
@@ -775,7 +776,8 @@
         "language": {
           "$ref": "#/$defs/Language",
           "default": {
-            "always_show": false
+            "always_show": false,
+            "labels": {}
           }
         },
         "media": {
@@ -970,6 +972,14 @@
           "description": "Show the code on the first layout too.",
           "type": "boolean",
           "default": false
+        },
+        "labels": {
+          "description": "Keyboard layout name, as Windows has it (such as \"United Kingdom\"), to\nthe label shown for it. Without one, a layout shows its country code,\nor a short form of its keyboard's name where two share a code.",
+          "type": "object",
+          "additionalProperties": {
+            "type": "string"
+          },
+          "default": {}
         }
       },
       "additionalProperties": false
