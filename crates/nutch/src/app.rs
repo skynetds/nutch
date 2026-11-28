@@ -32,6 +32,7 @@ use nutch_core::store::{Audio, Pixels, Store};
 use nutch_core::surface::wants_acrylic;
 use nutch_core::tokens::{self, Rgb};
 use nutch_core::updates::{self, Package, Source};
+use nutch_core::workspaces;
 use nutch_providers::audio;
 use nutch_providers::shell_icon;
 use nutch_providers::tray as tray_icons;
@@ -1329,9 +1330,9 @@ impl App {
         true
     }
 
-    fn workspace(&self, command: impl Into<String>) {
+    fn workspace(&self, command: workspaces::Command) {
         if let Some(glazewm) = &self.commands.glazewm {
-            glazewm.run(command);
+            glazewm.run(workspaces::glazewm(&command));
         }
     }
 
@@ -1431,8 +1432,8 @@ impl App {
 
     fn effect(&mut self, island: usize, effect: Effect) {
         match effect {
-            Effect::Workspace(Direction::Next) => self.workspace("focus --next-workspace"),
-            Effect::Workspace(Direction::Previous) => self.workspace("focus --prev-workspace"),
+            Effect::Workspace(Direction::Next) => self.workspace(workspaces::Command::Next),
+            Effect::Workspace(Direction::Previous) => self.workspace(workspaces::Command::Previous),
             Effect::Page(direction) => {
                 let Some(paint) = &self.paint else { return };
                 let shared = Shared {
