@@ -236,8 +236,6 @@ struct App {
     locks: Locks,
     /// The thread whose layout was last read.
     language_thread: u32,
-    /// Where the pointer was at the last wheel turn over an island.
-    wheel_at: Option<(i32, i32)>,
     /// One icon per executable path, for the active window.
     icons: HashMap<String, Option<Arc<Pixels>>>,
     /// The view each monitor showed last, by device name.
@@ -2265,7 +2263,6 @@ impl App {
                 Event::PointerLeave
             }
             PointerEvent::Wheel { delta } => {
-                self.wheel_at = gestures::cursor();
                 let action = self.paint.as_ref().and_then(|paint| {
                     let shared = Shared {
                         compositor: &self.compositor,
@@ -2587,18 +2584,7 @@ impl App {
                 if id < COLLAPSE_TIMER {
                     self.event(id - HOVER_TIMER, Event::HoverElapsed);
                 } else if id < REVEAL_TIMER {
-                    let island = id - COLLAPSE_TIMER;
-                    // A turn of the wheel to a smaller view leaves the pointer
-                    // outside the island without it moving: it closes only
-                    // once the pointer has moved.
-                    if self.wheel_at.is_some() && self.wheel_at == gestures::cursor() {
-                        if let Some(window) = self.islands.get(island) {
-                            window.delay_collapse(&self.config);
-                        }
-                    } else {
-                        self.wheel_at = None;
-                        self.event(island, Event::CollapseElapsed);
-                    }
+                    self.event(id - COLLAPSE_TIMER, Event::CollapseElapsed);
                 } else {
                     self.event(id - REVEAL_TIMER, Event::RevealElapsed);
                 }
@@ -2700,7 +2686,6 @@ pub fn run(config: Config) -> Result<()> {
         views: HashMap::new(),
         icons: HashMap::new(),
         language_thread: 0,
-        wheel_at: None,
         locks: Locks::read(),
         hidden: false,
         tray: None,
