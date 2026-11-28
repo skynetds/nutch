@@ -102,8 +102,8 @@ const GHOST_TIMER: usize = 4;
 /// effect.
 const LANGUAGE_TIMER: usize = 5;
 const LANGUAGE_DELAY_MS: u32 = 80;
-/// A shell report this soon after another window came to the front is that
-/// window's layout, not a switch.
+/// A layout change seen this soon after another window came to the front (by a
+/// shell report or a focus event) is that window's layout, not a switch.
 const SHELL_SWITCH_QUIET_MS: u64 = 300;
 /// How many times, a delay apart, a layout read after switch keys waits for
 /// the modifiers to be let go (about 3 s).
@@ -1240,10 +1240,10 @@ impl App {
     }
 
     /// Rereads the keyboard layout. `switched` is true only right after a
-    /// switch with no change of window since: the shell reporting a change
-    /// while the same window stayed in front (Win+Space, whose keys Windows
-    /// keeps to itself), Alt+Shift or Ctrl+Shift released (`layout_keys`), or
-    /// a layout picked in the Controls view. Only then does a change show the
+    /// switch with no change of window since: a focus event or a shell report
+    /// while the same window has stayed in front (how Win+Space, whose keys
+    /// Windows keeps to itself, is noticed), Alt+Shift or Ctrl+Shift released
+    /// (`layout_keys`), or a layout picked in the Controls view. Only then does a change show the
     /// popup. Windows keeps a layout per thread and updates a window's only
     /// once it is active, so a change of window (a workspace switch among
     /// them) must not count as a switch. Each thread's last layout is
@@ -1267,9 +1267,11 @@ impl App {
         }
         let previous = self.language_threads.insert(thread, now.current);
         let popup = switched && previous.is_some_and(|layout| layout != now.current);
-        if switched {
+        // Logged only when the thread's layout changed, as focus events come
+        // often.
+        if previous != Some(now.current) {
             log::info!(
-                "keyboard layout: after the switch keys, thread {thread} has {:#x}, had {:?}; popup: {popup}",
+                "keyboard layout: thread {thread} has {:#x}, had {:?}; counted as a switch: {switched}, popup: {popup}",
                 now.current,
                 previous.map(|layout| format!("{layout:#x}")),
             );
@@ -1325,7 +1327,12 @@ impl App {
         } else if kind == winevents::RENAMED {
             self.update_window();
         } else {
-            self.update_language(false);
+            // A focus event with the same window in front for a while: a
+            // layout change seen here is a switch made in that window. This is
+            // how a Win+Space switch is noticed, since Windows keeps its keys
+            // from raw input and sends no shell report for it.
+            let settled = self.now_ms().saturating_sub(self.foreground_at) >= SHELL_SWITCH_QUIET_MS;
+            self.update_language(settled);
         }
     }
 
