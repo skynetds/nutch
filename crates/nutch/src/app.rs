@@ -19,6 +19,7 @@ use nutch_core::fullscreen;
 use nutch_core::geometry::scale_for_dpi;
 use nutch_core::hit::{Button, PointerEvent};
 use nutch_core::island::{Direction, Effect, Event, Visible};
+use nutch_core::layout_label;
 use nutch_core::media::Media;
 use nutch_core::msg::Msg;
 use nutch_core::notifications;
@@ -33,7 +34,6 @@ use nutch_core::surface::wants_acrylic;
 use nutch_core::tokens::{self, Rgb};
 use nutch_core::updates::{self, Package, Source};
 use nutch_core::workspaces;
-use nutch_core::{layout_keys, layout_label};
 use nutch_providers::audio;
 use nutch_providers::shell_icon;
 use nutch_providers::tray as tray_icons;
@@ -45,9 +45,8 @@ use windows::Win32::System::WinRT::{
     CreateDispatcherQueueController, DQTAT_COM_STA, DQTYPE_THREAD_CURRENT, DispatcherQueueOptions,
 };
 use windows::Win32::UI::WindowsAndMessaging::{
-    DispatchMessageW, GetCursorPos, GetForegroundWindow, GetMessageW, GetWindowThreadProcessId,
-    KillTimer, MSG, PostQuitMessage, SetTimer, TranslateMessage, WM_CHAR, WM_HOTKEY, WM_INPUT,
-    WM_MOUSEMOVE, WM_SYSCHAR, WM_TIMER,
+    DispatchMessageW, GetCursorPos, GetMessageW, KillTimer, MSG, PostQuitMessage, SetTimer,
+    TranslateMessage, WM_CHAR, WM_HOTKEY, WM_INPUT, WM_MOUSEMOVE, WM_SYSCHAR, WM_TIMER,
 };
 use windows::core::Result;
 
@@ -103,16 +102,6 @@ const GHOST_TIMER: usize = 4;
 /// effect.
 const LANGUAGE_TIMER: usize = 5;
 const LANGUAGE_DELAY_MS: u32 = 80;
-/// How long a window must stay in front to count as the window in front. A
-/// layout change seen while a newer window has been in front for less is that
-/// window's layout coming in, not a switch; a window in front for less that
-/// gives way again (the Win+Space switcher) is not a change of window.
-const WINDOW_SETTLE_MS: u64 = 300;
-/// How many times, a delay apart, a layout read after switch keys waits for
-/// the modifiers to be let go (about 3 s).
-const LANGUAGE_WAITS: u32 = 40;
-/// Threads remembered for their layout before the list starts afresh.
-const LANGUAGE_THREADS: usize = 256;
 /// One-shot controller timer that reads the lock keys once they have changed.
 const LOCK_TIMER: usize = 6;
 const LOCK_DELAY_MS: u32 = 30;
@@ -246,19 +235,8 @@ struct App {
     menu: Option<(menu::Popup, Option<Paint>)>,
     /// The lock keys as last read.
     locks: Locks,
-    /// The layout each thread had when last read; Windows keeps one per thread.
-    language_threads: HashMap<u32, isize>,
-    /// Whether the keys held make a layout switch combination.
-    layout_combo: layout_keys::Combo,
-    /// After switch keys: how many times the layout read has waited for the
-    /// modifiers to be let go.
-    layout_waits: Option<u32>,
-    /// The window in front and since when (`now_ms`).
-    foreground: (isize, u64),
-    /// The last window that stayed in front for `WINDOW_SETTLE_MS`. A window
-    /// that flashes in front for less (the Win+Space switcher) does not
-    /// replace it.
-    settled_foreground: isize,
+    /// The window the layout was last read from.
+    language_window: HWND,
     /// One icon per executable path, for the active window.
     icons: HashMap<String, Option<Arc<Pixels>>>,
     /// The view each monitor showed last, by device name.
@@ -1242,45 +1220,9 @@ impl App {
         }
     }
 
-    /// Follows the window in front, for `settled_window`.
-    fn note_foreground(&mut self) {
-        let now = self.now_ms();
-        // SAFETY: no preconditions.
-        let window = unsafe { GetForegroundWindow() }.0 as isize;
-        let (current, since) = self.foreground;
-        if window != current {
-            if now.saturating_sub(since) >= WINDOW_SETTLE_MS {
-                self.settled_foreground = current;
-            }
-            self.foreground = (window, now);
-        }
-    }
-
-    /// The settled window: the one in front if it has been there for
-    /// `WINDOW_SETTLE_MS`, else the last one that was.
-    fn settled_window(&self) -> isize {
-        let (window, since) = self.foreground;
-        if self.now_ms().saturating_sub(since) >= WINDOW_SETTLE_MS {
-            window
-        } else {
-            self.settled_foreground
-        }
-    }
-
-    /// Rereads the keyboard layout, from any event that may follow a change:
-    /// a window or focus event, the shell's report, switch keys or the
-    /// Controls view. `may_pop` is false only for the first read at start.
-    ///
-    /// A change shows the popup only when it is the settled window's thread
-    /// whose layout changed (`settled_window`), so a switch made where the
-    /// user is working. Windows keeps a layout per thread and gives a window
-    /// the current one only once it is active, so a window just come to the
-    /// front (a workspace switch among them) changes layout too; it is not
-    /// settled yet, so that doesn't pop. Which event notices the change first
-    /// does not matter: Win+Space sends no keys to Nutch and briefly brings
-    /// Windows' switcher to the front. Each thread's last layout is
-    /// remembered, and the popup needs the layout to differ from it.
-    fn update_language(&mut self, may_pop: bool) {
+    /// Rereads the keyboard layout. `switched` is the shell saying the user
+    /// changed it; otherwise a change in the same window counts as one too.
+    fn update_language(&mut self, switched: bool) {
         let activity = self.config.activities.language_changed.enabled;
         let listed = self
             .config
@@ -1290,41 +1232,34 @@ impl App {
         if !listed && !providers::used(&self.config, "language") && activity == Some(false) {
             return;
         }
-        let Some((mut now, thread)) = language::read() else {
+        let window = language::foreground();
+        let same_window = window == self.language_window;
+        self.language_window = window;
+        let Some(mut now) = language::read() else {
             return;
         };
         layout_label::label(&mut now.layouts, &self.config.widgets.language.labels);
-        if self.language_threads.len() > LANGUAGE_THREADS {
-            self.language_threads.clear();
+        let now = Some(now);
+        if now == self.store.language {
+            return;
         }
-        let previous = self.language_threads.insert(thread, now.current);
-        let settled = HWND(self.settled_window() as *mut _);
-        // SAFETY: no preconditions; a window that is gone gives thread 0.
-        let settled_thread = unsafe { GetWindowThreadProcessId(settled, None) };
-        let switched = may_pop && settled_thread != 0 && settled_thread == thread;
-        let popup = switched && previous.is_some_and(|layout| layout != now.current);
-        // Logged only when the thread's layout changed, as focus events come
-        // often.
-        if previous != Some(now.current) {
+        let before = std::mem::replace(&mut self.store.language, now);
+        if let Some(layout) = self.store.language.as_ref().and_then(|l| l.layout()) {
             log::info!(
-                "keyboard layout: thread {thread} has {:#x}, had {:?}; settled window's thread {settled_thread}; popup: {popup}",
-                now.current,
-                previous.map(|layout| format!("{layout:#x}")),
+                "keyboard layout: {} ({}, keyboard \"{}\")",
+                layout.code,
+                layout.name,
+                layout.keyboard
             );
         }
-        if self.store.language.as_ref() != Some(&now) {
-            self.store.language = Some(now);
-            if let Some(layout) = self.store.language.as_ref().and_then(|l| l.layout()) {
-                log::info!(
-                    "keyboard layout: {} ({}, keyboard \"{}\")",
-                    layout.code,
-                    layout.name,
-                    layout.keyboard
-                );
-            }
-            self.refresh();
-        }
-        if popup && let Some(layout) = self.store.language.as_ref().and_then(|l| l.layout()) {
+        self.refresh();
+        let (Some(before), Some(now)) = (before, &self.store.language) else {
+            return;
+        };
+        if before.current != now.current
+            && (switched || same_window)
+            && let Some(layout) = now.layout()
+        {
             let text = layout.code.clone();
             self.activity(
                 Kind::LanguageChanged,
@@ -1351,7 +1286,6 @@ impl App {
 
     fn win_event(&mut self, kind: usize) {
         if kind == winevents::FOREGROUND {
-            self.note_foreground();
             // Another window took the keyboard: the line is given up.
             if self.typing.as_ref().is_some_and(|(_, input)| input.lost()) {
                 self.typed('\u{1b}');
@@ -1362,13 +1296,13 @@ impl App {
             self.update_fullscreen();
             self.raise_islands();
             self.update_window();
-            self.update_language(true);
+            self.update_language(false);
         } else if kind == winevents::MOVED {
             self.update_fullscreen();
         } else if kind == winevents::RENAMED {
             self.update_window();
         } else {
-            self.update_language(true);
+            self.update_language(false);
         }
     }
 
@@ -2518,7 +2452,6 @@ impl App {
                     return true;
                 }
                 window::WM_APP_LANGUAGE => {
-                    log::info!("keyboard layout: shell reported a change");
                     self.update_language(true);
                     return true;
                 }
@@ -2544,25 +2477,12 @@ impl App {
             }
         }
         if message.message == WM_INPUT {
-            if let Some((key, up)) = keys::event(message.lParam) {
-                let layout_key = keys::layout_key(key);
-                if !up {
-                    let armed = self.layout_combo.armed();
-                    self.layout_combo.down(layout_key);
-                    if !armed && self.layout_combo.armed() {
-                        log::info!("keyboard layout: switch keys pressed");
-                    } else if armed && !self.layout_combo.armed() {
-                        log::info!("keyboard layout: switch cancelled by key {:#04x}", key.0);
-                    }
-                } else {
-                    if self.layout_combo.up(layout_key) {
-                        log::info!("keyboard layout: switch keys released, reading the layout");
-                        self.layout_waits = Some(0);
-                        self.arm(LANGUAGE_TIMER, LANGUAGE_DELAY_MS);
-                    }
-                    if lock_keys::may_change(key) {
-                        self.arm(LOCK_TIMER, LOCK_DELAY_MS);
-                    }
+            if let Some(key) = keys::released(message.lParam) {
+                if keys::may_switch_layout(key) {
+                    self.arm(LANGUAGE_TIMER, LANGUAGE_DELAY_MS);
+                }
+                if lock_keys::may_change(key) {
+                    self.arm(LOCK_TIMER, LOCK_DELAY_MS);
                 }
             }
             // Dispatched too, so the system can release the input.
@@ -2651,18 +2571,7 @@ impl App {
             LANGUAGE_TIMER => {
                 // SAFETY: this countdown fires once.
                 let _ = unsafe { KillTimer(controller, LANGUAGE_TIMER) };
-                // After switch keys, Windows applies the layout only once Win
-                // (or Alt, Ctrl, Shift) is up, so wait for that, briefly.
-                if let Some(waits) = self.layout_waits
-                    && waits < LANGUAGE_WAITS
-                    && keys::modifier_held()
-                {
-                    self.layout_waits = Some(waits + 1);
-                    self.arm(LANGUAGE_TIMER, LANGUAGE_DELAY_MS);
-                    return;
-                }
-                self.layout_waits = None;
-                self.update_language(true);
+                self.update_language(false);
             }
             SESSION_TIMER => {
                 // SAFETY: this countdown fires once; watching arms it again.
@@ -2781,11 +2690,7 @@ pub fn run(config: Config) -> Result<()> {
         own_accent: tokens::get().color.ink.primary,
         views: HashMap::new(),
         icons: HashMap::new(),
-        language_threads: HashMap::new(),
-        layout_combo: layout_keys::Combo::default(),
-        layout_waits: None,
-        foreground: (0, 0),
-        settled_foreground: 0,
+        language_window: HWND::default(),
         locks: Locks::read(),
         hidden: false,
         tray: None,
