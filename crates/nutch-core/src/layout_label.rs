@@ -50,9 +50,9 @@ pub fn short(keyboard: &str) -> String {
 }
 
 /// Sets each layout's `code`: the config's label for its keyboard if it has
-/// one; else, where two layouts share a country code, the short form of the
-/// keyboard's name; else the country code as it is.
-pub fn label(layouts: &mut [Layout], labels: &BTreeMap<String, String>) {
+/// one; else, with `auto`, where two layouts share a country code, the short
+/// form of the keyboard's name; else the country code as it is.
+pub fn label(layouts: &mut [Layout], labels: &BTreeMap<String, String>, auto: bool) {
     let mut count: HashMap<String, usize> = HashMap::new();
     for layout in layouts.iter() {
         *count.entry(layout.code.clone()).or_default() += 1;
@@ -60,7 +60,7 @@ pub fn label(layouts: &mut [Layout], labels: &BTreeMap<String, String>) {
     for layout in layouts.iter_mut() {
         if let Some(label) = labels.get(&layout.keyboard) {
             layout.code.clone_from(label);
-        } else if count.get(&layout.code).is_some_and(|&n| n > 1) {
+        } else if auto && count.get(&layout.code).is_some_and(|&n| n > 1) {
             let short = short(&layout.keyboard);
             if !short.is_empty() {
                 layout.code = short;
@@ -100,16 +100,37 @@ mod tests {
             layout("GB", "United States-International"),
             layout("PT", "Portuguese"),
         ];
-        label(&mut layouts, &BTreeMap::new());
+        label(&mut layouts, &BTreeMap::new(), true);
         let codes: Vec<_> = layouts.iter().map(|l| l.code.as_str()).collect();
         assert_eq!(codes, ["UK", "INTL", "PT"]);
+    }
+
+    #[test]
+    fn without_auto_labels_codes_stay() {
+        let mut layouts = vec![
+            layout("GB", "United Kingdom"),
+            layout("GB", "United States-International"),
+        ];
+        label(&mut layouts, &BTreeMap::new(), false);
+        let codes: Vec<_> = layouts.iter().map(|l| l.code.as_str()).collect();
+        assert_eq!(codes, ["GB", "GB"]);
+        // Labels set in the config still apply.
+        let mut layouts = vec![
+            layout("GB", "United Kingdom"),
+            layout("GB", "United States-International"),
+        ];
+        let labels =
+            BTreeMap::from([("United States-International".to_owned(), "INTL".to_owned())]);
+        label(&mut layouts, &labels, false);
+        let codes: Vec<_> = layouts.iter().map(|l| l.code.as_str()).collect();
+        assert_eq!(codes, ["GB", "INTL"]);
     }
 
     #[test]
     fn the_config_wins() {
         let mut layouts = vec![layout("GB", "United Kingdom"), layout("PT", "Portuguese")];
         let labels = BTreeMap::from([("Portuguese".to_owned(), "PT-PT".to_owned())]);
-        label(&mut layouts, &labels);
+        label(&mut layouts, &labels, true);
         let codes: Vec<_> = layouts.iter().map(|l| l.code.as_str()).collect();
         assert_eq!(codes, ["GB", "PT-PT"]);
     }

@@ -726,6 +726,14 @@ pub fn page(ui: &mut Ui, config: &mut Config, state: &mut State) {
             "Off, it shows only away from your first layout",
             &mut w.language.always_show,
         );
+        divider(ui);
+        toggle(
+            ui,
+            '\u{E765}',
+            "Tell apart layouts of one language",
+            "Short keyboard names, such as UK and INTL, where two layouts share a country code",
+            &mut w.language.auto_labels,
+        );
         layout_labels(ui, w, state);
     });
     section(ui, "Update checks", |ui| {

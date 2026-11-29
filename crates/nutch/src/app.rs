@@ -1238,7 +1238,8 @@ impl App {
         let Some(mut now) = language::read() else {
             return;
         };
-        layout_label::label(&mut now.layouts, &self.config.widgets.language.labels);
+        let language = &self.config.widgets.language;
+        layout_label::label(&mut now.layouts, &language.labels, language.auto_labels);
         let now = Some(now);
         if now == self.store.language {
             return;

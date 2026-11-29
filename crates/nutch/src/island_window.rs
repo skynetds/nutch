@@ -556,7 +556,8 @@ impl IslandWindow {
             self.raise();
         }
         if shown {
-            self.morph(self.target_for(to, config), spring_for(from, to))?;
+            let keep = config.behavior.keep_open_on_shrink;
+            self.morph(self.target_for(to, config), spring_for(from, to), keep)?;
         } else if self.zone.is_some() {
             self.update_hit_shape()?;
         } else {
@@ -588,7 +589,8 @@ impl IslandWindow {
         Ok(())
     }
 
-    fn morph(&mut self, target: Target, spring: Spring) -> Result<()> {
+    /// `keep` is `behavior.keep_open_on_shrink`.
+    fn morph(&mut self, target: Target, spring: Spring, keep: bool) -> Result<()> {
         let before = self.region();
         self.island.set_target(target, spring)?;
         // An open island that gets shorter under the pointer, as when the
@@ -597,8 +599,8 @@ impl IslandWindow {
         // and close it.
         let after = self.hit_shape();
         let open = matches!(self.state.visible(), Visible::Expanded(_));
-        self.held_bottom = (open && self.state.pointer_over() && after.bottom < before.bottom)
-            .then_some(before.bottom);
+        let shrank_under_pointer = self.state.pointer_over() && after.bottom < before.bottom;
+        self.held_bottom = (keep && open && shrank_under_pointer).then_some(before.bottom);
         self.update_hit_shape()
     }
 
@@ -697,7 +699,8 @@ impl IslandWindow {
             || grown && matches!(visible, Visible::Activity(_))
         {
             let target = self.target_for(visible, shared.config);
-            if let Err(err) = self.morph(target, ctx.tokens.motion.spring.morph) {
+            let keep = shared.config.behavior.keep_open_on_shrink;
+            if let Err(err) = self.morph(target, ctx.tokens.motion.spring.morph, keep) {
                 log::error!("resize failed: {err}");
             }
         }
@@ -767,7 +770,8 @@ impl IslandWindow {
         }
         self.expanded_height = content.pager.height(&ctx);
         let target = self.target_for(self.state.visible(), shared.config);
-        if let Err(err) = self.morph(target, ctx.tokens.motion.spring.morph) {
+        let keep = shared.config.behavior.keep_open_on_shrink;
+        if let Err(err) = self.morph(target, ctx.tokens.motion.spring.morph, keep) {
             log::error!("resize failed: {err}");
         }
     }
