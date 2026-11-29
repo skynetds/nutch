@@ -139,6 +139,11 @@ pub struct IslandWindow {
     /// While something is dragged, the hit region reaches this many pixels
     /// around the island.
     zone: Option<i32>,
+    /// After the open island shrank under the pointer, the bottom edge its
+    /// hit region keeps, in window pixels, so that the pointer is not left
+    /// outside and the island does not close. It lets go once the pointer
+    /// leaves that region, or the island grows or closes.
+    held_bottom: Option<i32>,
     /// The height of the current view, in device-independent pixels.
     expanded_height: f32,
     /// The height the current activity needs.
@@ -211,6 +216,7 @@ impl IslandWindow {
         let mut created = Self {
             _drops: drops,
             zone: None,
+            held_bottom: None,
             island,
             frame,
             content,
@@ -263,6 +269,18 @@ impl IslandWindow {
         hit_shape(layout, variant, self.canvas.0)
     }
 
+    /// The island's shape with the bottom edge it may be holding after a
+    /// shrink (see `held_bottom`).
+    fn region(&self) -> HitShape {
+        let mut shape = self.hit_shape();
+        if let Some(bottom) = self.held_bottom
+            && matches!(self.state.visible(), Visible::Expanded(_))
+        {
+            shape.bottom = shape.bottom.max(bottom);
+        }
+        shape
+    }
+
     /// Moves the hit region to the island's target shape. Called when a morph
     /// starts, so the region leads the animation.
     pub fn update_hit_shape(&self) -> Result<()> {
@@ -271,7 +289,7 @@ impl IslandWindow {
             self.hit.clear_shape();
             return Ok(());
         }
-        let mut shape = self.hit_shape();
+        let mut shape = self.region();
         if let Some(reach) = self.zone
             && self.state.visible() != Visible::Hidden
         {
@@ -409,6 +427,13 @@ impl IslandWindow {
 
     /// Runs the state machine and returns what is left for the application.
     pub fn handle(&mut self, event: Event, config: &Config) -> Vec<Effect> {
+        // Out of the region it held after shrinking: the island is its own
+        // size again, and closes as usual.
+        if event == Event::PointerLeave && self.held_bottom.take().is_some() {
+            if let Err(err) = self.update_hit_shape() {
+                log::warn!("hit region: {err}");
+            }
+        }
         let (state, effects) = step(self.state, event, config);
         self.state = state;
         let mut rest = Vec::new();
@@ -563,7 +588,16 @@ impl IslandWindow {
     }
 
     fn morph(&mut self, target: Target, spring: Spring) -> Result<()> {
+        let before = self.region();
         self.island.set_target(target, spring)?;
+        // An open island that gets shorter under the pointer, as when the
+        // wheel moves to a smaller view or a notification goes, keeps its old
+        // bottom edge for the pointer, which would otherwise be outside it
+        // and close it.
+        let after = self.hit_shape();
+        let open = matches!(self.state.visible(), Visible::Expanded(_));
+        self.held_bottom = (open && self.state.pointer_over() && after.bottom < before.bottom)
+            .then_some(before.bottom);
         self.update_hit_shape()
     }
 
@@ -860,7 +894,7 @@ impl IslandWindow {
 
     /// Whether `(x, y)`, in screen pixels, is on the island as it is now.
     pub fn contains(&self, x: i32, y: i32) -> bool {
-        let shape = self.hit_shape();
+        let shape = self.region();
         let window = window_rect(self.monitor, self.scale);
         let (x, y) = (x - window.x, y - window.y);
         x >= shape.left && x < shape.right && y >= shape.top && y < shape.bottom

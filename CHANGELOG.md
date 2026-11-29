@@ -4,6 +4,10 @@ All notable changes to Nutch are listed here. The format follows [Keep a Changel
 
 ## [Unreleased]
 
+### Fixed
+
+- The open island no longer closes when it gets shorter under a still pointer, as when scrolling from a tall view to a smaller one: it keeps catching the pointer where its old bottom edge was until the pointer moves off.
+
 ## [0.2.0] - 2026-11-29
 
 ### Added
