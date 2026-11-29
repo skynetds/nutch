@@ -429,10 +429,11 @@ impl IslandWindow {
     pub fn handle(&mut self, event: Event, config: &Config) -> Vec<Effect> {
         // Out of the region it held after shrinking: the island is its own
         // size again, and closes as usual.
-        if event == Event::PointerLeave && self.held_bottom.take().is_some() {
-            if let Err(err) = self.update_hit_shape() {
-                log::warn!("hit region: {err}");
-            }
+        if event == Event::PointerLeave
+            && self.held_bottom.take().is_some()
+            && let Err(err) = self.update_hit_shape()
+        {
+            log::warn!("hit region: {err}");
         }
         let (state, effects) = step(self.state, event, config);
         self.state = state;
