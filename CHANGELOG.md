@@ -4,6 +4,14 @@ All notable changes to Nutch are listed here. The format follows [Keep a Changel
 
 ## [Unreleased]
 
+### Added
+
+- `widgets.language.auto_labels` (on by default): layouts of one language show short keyboard names (UK, INTL) instead of the same country code; `widgets.language.labels` sets any label by hand.
+
+### Fixed
+
+- The open island no longer closes when it gets shorter under a still pointer, as when scrolling from a tall view to a smaller one: it keeps catching the pointer where its old bottom edge was until the pointer moves off (`behavior.keep_open_on_shrink`, on by default).
+
 ## [0.2.0] - 2026-11-29
 
 ### Added

@@ -41,7 +41,8 @@
           "compact": "workspaces",
           "expanded": "pages",
           "invert": true
-        }
+        },
+        "keep_open_on_shrink": true
       }
     },
     "monitors": {
@@ -144,7 +145,9 @@
           "green": true
         },
         "language": {
-          "always_show": false
+          "always_show": false,
+          "auto_labels": true,
+          "labels": {}
         },
         "media": {
           "pause_others": true
@@ -446,6 +449,11 @@
             "expanded": "pages",
             "invert": true
           }
+        },
+        "keep_open_on_shrink": {
+          "description": "When the open island gets shorter under a still pointer (the wheel\nmoves to a smaller view, a notification goes), it keeps catching the\npointer where its old bottom edge was until the pointer moves off, so\nit does not close.",
+          "type": "boolean",
+          "default": true
         }
       },
       "additionalProperties": false
@@ -775,7 +783,9 @@
         "language": {
           "$ref": "#/$defs/Language",
           "default": {
-            "always_show": false
+            "always_show": false,
+            "auto_labels": true,
+            "labels": {}
           }
         },
         "media": {
@@ -970,6 +980,19 @@
           "description": "Show the code on the first layout too.",
           "type": "boolean",
           "default": false
+        },
+        "auto_labels": {
+          "description": "Where two layouts share a country code, show a short form of each\nkeyboard's name instead (UK and INTL rather than GB twice).",
+          "type": "boolean",
+          "default": true
+        },
+        "labels": {
+          "description": "Keyboard layout name, as Windows has it (such as \"United Kingdom\"), to\nthe label shown for it. Without one, a layout shows its country code,\nor with `auto_labels` a short form of its keyboard's name where two\nshare a code.",
+          "type": "object",
+          "additionalProperties": {
+            "type": "string"
+          },
+          "default": {}
         }
       },
       "additionalProperties": false

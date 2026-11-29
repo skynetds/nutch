@@ -240,6 +240,11 @@ pub struct Behavior {
     pub reveal_delay: Dur,
     pub app_rules: Vec<AppRule>,
     pub scroll: Scroll,
+    /// When the open island gets shorter under a still pointer (the wheel
+    /// moves to a smaller view, a notification goes), it keeps catching the
+    /// pointer where its old bottom edge was until the pointer moves off, so
+    /// it does not close.
+    pub keep_open_on_shrink: bool,
 }
 
 impl Default for Behavior {
@@ -257,6 +262,7 @@ impl Default for Behavior {
             reveal_delay: Dur::millis(450),
             app_rules: Vec::new(),
             scroll: Scroll::default(),
+            keep_open_on_shrink: true,
         }
     }
 }
@@ -909,11 +915,29 @@ impl Default for Battery {
     }
 }
 
-#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(default, deny_unknown_fields)]
 pub struct Language {
     /// Show the code on the first layout too.
     pub always_show: bool,
+    /// Where two layouts share a country code, show a short form of each
+    /// keyboard's name instead (UK and INTL rather than GB twice).
+    pub auto_labels: bool,
+    /// Keyboard layout name, as Windows has it (such as "United Kingdom"), to
+    /// the label shown for it. Without one, a layout shows its country code,
+    /// or with `auto_labels` a short form of its keyboard's name where two
+    /// share a code.
+    pub labels: BTreeMap<String, String>,
+}
+
+impl Default for Language {
+    fn default() -> Self {
+        Language {
+            always_show: false,
+            auto_labels: true,
+            labels: BTreeMap::new(),
+        }
+    }
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
