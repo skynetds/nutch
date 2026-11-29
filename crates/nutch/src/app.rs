@@ -32,6 +32,7 @@ use nutch_core::store::{Audio, Pixels, Store};
 use nutch_core::surface::wants_acrylic;
 use nutch_core::tokens::{self, Rgb};
 use nutch_core::updates::{self, Package, Source};
+use nutch_core::workspaces;
 use nutch_providers::audio;
 use nutch_providers::shell_icon;
 use nutch_providers::tray as tray_icons;
@@ -1329,9 +1330,14 @@ impl App {
         true
     }
 
-    fn workspace(&self, command: impl Into<String>) {
+    /// With `wm: auto` both providers run; the one whose window manager is
+    /// not running drops the command.
+    fn workspace(&self, command: workspaces::Command) {
         if let Some(glazewm) = &self.commands.glazewm {
-            glazewm.run(command);
+            glazewm.run(workspaces::glazewm(&command));
+        }
+        if let Some(komorebi) = &self.commands.komorebi {
+            komorebi.run(command);
         }
     }
 
@@ -1431,8 +1437,8 @@ impl App {
 
     fn effect(&mut self, island: usize, effect: Effect) {
         match effect {
-            Effect::Workspace(Direction::Next) => self.workspace("focus --next-workspace"),
-            Effect::Workspace(Direction::Previous) => self.workspace("focus --prev-workspace"),
+            Effect::Workspace(Direction::Next) => self.workspace(workspaces::Command::Next),
+            Effect::Workspace(Direction::Previous) => self.workspace(workspaces::Command::Previous),
             Effect::Page(direction) => {
                 let Some(paint) = &self.paint else { return };
                 let shared = Shared {
@@ -2051,6 +2057,10 @@ impl App {
         log::info!("config applied");
         self.cross_fade = config.appearance.theme != self.config.appearance.theme;
         let kept = self.config.widgets.shelf.persist;
+        // Another window manager's dots are not this one's.
+        if config.widgets.workspaces.wm != self.config.widgets.workspaces.wm {
+            self.store.workspaces = None;
+        }
         self.config = config;
         if self.config.widgets.shelf.persist && !kept {
             shelf_files::save(&self.store.shelf);

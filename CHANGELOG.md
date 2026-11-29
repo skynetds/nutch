@@ -4,6 +4,10 @@ All notable changes to Nutch are listed here. The format follows [Keep a Changel
 
 ## [Unreleased]
 
+### Added
+
+- Komorebi workspaces: the dots, click and scroll switching follow Komorebi as well as GlazeWM (`widgets.workspaces.wm: auto | glazewm | komorebi`).
+
 ## [0.1.2] - 2026-11-28
 
 ### Changed
