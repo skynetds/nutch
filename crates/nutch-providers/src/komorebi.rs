@@ -18,7 +18,7 @@ use std::time::Duration;
 use nutch_core::msg::Msg;
 use nutch_core::provider::{Demand, Provider, ProviderConfig, Result};
 use nutch_core::store::WorkspaceMonitor;
-use nutch_core::workspaces::{self, Command};
+use nutch_core::workspaces::{self, Command, KomorebiState};
 use serde::Deserialize;
 use windows::Win32::Foundation::ERROR_PIPE_CONNECTED;
 use windows::Win32::Networking::WinSock::{
@@ -186,7 +186,9 @@ fn wait_for_socket(timeout: Duration) -> bool {
 
 #[derive(Deserialize)]
 struct Notification {
-    state: serde_json::Value,
+    /// Kept as text and parsed by `KomorebiState`, which skips everything
+    /// but the workspaces; a bad state is then logged and the next one read.
+    state: Box<serde_json::value::RawValue>,
 }
 
 /// One subscription. Returns `Ok` only when the receiver is gone or stopped.
@@ -202,18 +204,19 @@ fn session(shared: &Mutex<Shared>, tx: &Sender<Msg>, online: &mut bool) -> Resul
         serde_json::Deserializer::from_reader(BufReader::new(pipe)).into_iter::<Notification>();
     for notification in notifications {
         let notification = notification?;
-        let monitors = match workspaces::komorebi_monitors(&notification.state) {
-            Ok(monitors) => monitors,
+        let state = match KomorebiState::parse(notification.state.get()) {
+            Ok(state) => state,
             Err(err) => {
                 log::warn!("komorebi: unexpected state: {err}");
                 continue;
             }
         };
+        drop(notification);
         *online = true;
         if let Ok(mut shared) = shared.lock() {
-            shared.mouse_follows_focus =
-                workspaces::komorebi_mouse_follows_focus(&notification.state);
+            shared.mouse_follows_focus = state.mouse_follows_focus;
         }
+        let monitors = state.monitors();
         if last.as_ref() == Some(&monitors) {
             continue;
         }

@@ -58,25 +58,12 @@ pub fn komorebi(
     Some(format!("{}\n{message}\n{}", follow(false), follow(true)))
 }
 
-/// Whether komorebi moves the pointer to what it focuses.
-pub fn komorebi_mouse_follows_focus(state: &serde_json::Value) -> bool {
-    state
-        .get("mouse_follows_focus")
-        .and_then(serde_json::Value::as_bool)
-        .unwrap_or(false)
-}
-
 /// One of komorebi's rings: the elements and which one is focused.
 #[derive(Deserialize)]
 struct Ring<T> {
     elements: Vec<T>,
     #[serde(default)]
     focused: usize,
-}
-
-#[derive(Deserialize)]
-struct State {
-    monitors: Ring<Monitor>,
 }
 
 #[derive(Deserialize)]
@@ -92,38 +79,51 @@ struct KWorkspace {
     name: Option<String>,
 }
 
-/// The monitors and their workspaces in komorebi's state, which is the
-/// output of `komorebic state` and the `state` of each notification.
+/// The part of komorebi's state that Nutch reads: the output of
+/// `komorebic state` and the `state` of each notification. The rest (every
+/// window, its title and position) is skipped while parsing, never kept, so a
+/// notification costs no more memory than the workspaces it carries.
 /// Checked against komorebi 0.1.41.
-pub fn komorebi_monitors(
-    state: &serde_json::Value,
-) -> Result<Vec<WorkspaceMonitor>, serde_json::Error> {
-    let state = State::deserialize(state)?;
-    let focused_monitor = state.monitors.focused;
-    Ok(state
-        .monitors
-        .elements
-        .into_iter()
-        .enumerate()
-        .map(|(m, monitor)| {
-            let shown = monitor.workspaces.focused;
-            WorkspaceMonitor {
-                device: format!(r"\\.\{}", monitor.name),
-                workspaces: monitor
-                    .workspaces
-                    .elements
-                    .into_iter()
-                    .enumerate()
-                    .map(|(w, workspace)| Workspace {
-                        // Unnamed workspaces go by their number, from 1.
-                        name: workspace.name.unwrap_or_else(|| (w + 1).to_string()),
-                        displayed: w == shown,
-                        focused: w == shown && m == focused_monitor,
-                    })
-                    .collect(),
-            }
-        })
-        .collect())
+#[derive(Deserialize)]
+pub struct KomorebiState {
+    monitors: Ring<Monitor>,
+    /// Whether komorebi moves the pointer to the window it focuses.
+    #[serde(default)]
+    pub mouse_follows_focus: bool,
+}
+
+impl KomorebiState {
+    pub fn parse(json: &str) -> Result<Self, serde_json::Error> {
+        serde_json::from_str(json)
+    }
+
+    /// The monitors and their workspaces, in the store's terms.
+    pub fn monitors(self) -> Vec<WorkspaceMonitor> {
+        let focused_monitor = self.monitors.focused;
+        self.monitors
+            .elements
+            .into_iter()
+            .enumerate()
+            .map(|(m, monitor)| {
+                let shown = monitor.workspaces.focused;
+                WorkspaceMonitor {
+                    device: format!(r"\\.\{}", monitor.name),
+                    workspaces: monitor
+                        .workspaces
+                        .elements
+                        .into_iter()
+                        .enumerate()
+                        .map(|(w, workspace)| Workspace {
+                            // Unnamed workspaces go by their number, from 1.
+                            name: workspace.name.unwrap_or_else(|| (w + 1).to_string()),
+                            displayed: w == shown,
+                            focused: w == shown && m == focused_monitor,
+                        })
+                        .collect(),
+                }
+            })
+            .collect()
+    }
 }
 
 #[cfg(test)]
@@ -153,7 +153,7 @@ mod tests {
     }"#;
 
     fn monitors() -> Vec<WorkspaceMonitor> {
-        komorebi_monitors(&serde_json::from_str(STATE).unwrap()).unwrap()
+        KomorebiState::parse(STATE).unwrap().monitors()
     }
 
     #[test]
@@ -222,11 +222,12 @@ mod tests {
     #[test]
     fn the_pointer_stays_put() {
         let monitors = monitors();
-        let state: serde_json::Value = serde_json::from_str(STATE).unwrap();
-        assert!(!komorebi_mouse_follows_focus(&state));
-        assert!(komorebi_mouse_follows_focus(
-            &serde_json::json!({ "mouse_follows_focus": true })
-        ));
+        assert!(!KomorebiState::parse(STATE).unwrap().mouse_follows_focus);
+        let follows = STATE.replace(
+            r#""is_paused": false"#,
+            r#""is_paused": false, "mouse_follows_focus": true"#,
+        );
+        assert!(KomorebiState::parse(&follows).unwrap().mouse_follows_focus);
         let lines: Vec<serde_json::Value> = komorebi(&Command::Previous, &monitors, true)
             .unwrap()
             .lines()

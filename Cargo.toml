@@ -23,7 +23,7 @@ nutch-providers = { path = "crates/nutch-providers" }
 nutch-render = { path = "crates/nutch-render" }
 serde = { version = "1", features = ["derive"] }
 # The settings app rewrites Claude Code's settings.json and keeps its order.
-serde_json = { version = "1", features = ["preserve_order"] }
+serde_json = { version = "1", features = ["preserve_order", "raw_value"] }
 serde_yaml_ng = "0.10"
 schemars = "1"
 notify = "9"
