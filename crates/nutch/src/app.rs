@@ -206,6 +206,9 @@ struct App {
     drag_watch: Option<DragWatch>,
     /// A button is held from outside the islands.
     dragging: bool,
+    /// Where that press started, until the pointer has moved far enough from
+    /// it to be a drag; the catch zones grow only then.
+    press: Option<(i32, i32)>,
     /// The gesture timer runs.
     checking: bool,
     started: Instant,
@@ -276,6 +279,7 @@ impl App {
         self.armed = None;
         self.incoming = None;
         self.zones = 0;
+        self.press = None;
         // A stashed island stays stashed through it.
         let stashed: Vec<String> = self
             .islands
@@ -1466,6 +1470,19 @@ impl App {
         let dragging = self.dragging && gestures::primary_button_down();
         let drag_ended = self.dragging && !dragging;
         self.dragging = dragging;
+        if !dragging {
+            self.press = None;
+        } else if let Some(from) = self.press
+            && cursor.is_some_and(|now| gestures::dragged(from, now))
+        {
+            // Wide enough to hear files coming.
+            self.press = None;
+            self.zones = ZONE_LINGER;
+            let radius = self.config.widgets.shelf.radius;
+            self.islands
+                .iter_mut()
+                .for_each(|w| w.set_zone(Some(radius)));
+        }
         if !dragging && self.zones > 0 {
             self.zones -= 1;
             if self.zones == 0 {
@@ -1508,18 +1525,17 @@ impl App {
         self.watch_gestures();
     }
 
-    /// Something outside may be being dragged.
+    /// Something outside may be being dragged. Every click in many apps
+    /// (browsers among them) captures the mouse, so the catch zones wait for
+    /// the pointer to move as far as a drag (`check_gestures`): grown on the
+    /// press, they would take the next click below the island for its own.
     fn drag_started(&mut self) {
-        let over =
-            gestures::cursor().is_some_and(|(x, y)| self.islands.iter().any(|w| w.contains(x, y)));
-        if !over {
+        let Some((x, y)) = gestures::cursor() else {
+            return;
+        };
+        if !self.islands.iter().any(|w| w.contains(x, y)) {
             self.dragging = true;
-            // Wide enough to hear files coming.
-            self.zones = ZONE_LINGER;
-            let radius = self.config.widgets.shelf.radius;
-            self.islands
-                .iter_mut()
-                .for_each(|w| w.set_zone(Some(radius)));
+            self.press = Some((x, y));
             self.watch_gestures();
         }
     }
@@ -2827,6 +2843,7 @@ pub fn run(config: Config) -> Result<()> {
         win_events: None,
         drag_watch: None,
         dragging: false,
+        press: None,
         checking: false,
         started: Instant::now(),
         islands: Vec::new(),

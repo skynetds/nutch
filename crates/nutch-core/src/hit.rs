@@ -77,6 +77,13 @@ impl Hover {
     }
 }
 
+/// Whether the pointer has gone from `from` to `to` as far as a drag:
+/// `threshold` pixels or more along either axis (Windows' `SM_CXDRAG` and
+/// `SM_CYDRAG`).
+pub fn dragged(from: (i32, i32), to: (i32, i32), threshold: (i32, i32)) -> bool {
+    (to.0 - from.0).abs() >= threshold.0 || (to.1 - from.1).abs() >= threshold.1
+}
+
 /// What an island morph means for the bottom edge the hit region holds
 /// after an open island shrank under the pointer (`behavior.keep_open_on_shrink`).
 #[derive(Clone, Copy, Debug)]
@@ -151,6 +158,17 @@ mod tests {
         assert_eq!(hover.moved(), None);
         assert_eq!(hover.left(), Some(PointerEvent::Leave));
         assert_eq!(hover.moved(), Some(PointerEvent::Enter));
+    }
+
+    #[test]
+    fn a_drag_starts_at_the_threshold_on_either_axis() {
+        let t = (4, 4);
+        assert!(!dragged((100, 100), (100, 100), t));
+        // A double-click's jitter is not a drag.
+        assert!(!dragged((100, 100), (103, 97), t));
+        assert!(dragged((100, 100), (104, 100), t));
+        assert!(dragged((100, 100), (100, 96), t));
+        assert!(dragged((100, 100), (90, 101), t));
     }
 
     /// An open island under the pointer, with the setting on.
