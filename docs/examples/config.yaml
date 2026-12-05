@@ -1,11 +1,12 @@
 # yaml-language-server: $schema=./config.schema.json
 # Default Nutch config.
 appearance:
-  theme: glass           # glass | milky | graphite
+  theme: glass           # glass | milky | graphite | oled
   shape: pill            # pill | notch                      (D17)
   offset_top: 5          # 0..32 for pill; ignored for notch (D6)
   spacing: 12            # 0..32, space between the items of the closed island
   surface: auto          # auto | acrylic | solid   (auto = acrylic unless battery saver or transparency is off)
+  shadow: true           # the drop shadow under the island
   accent: system         # system | "#RRGGBB"
   media_tint: true       # tint accent from album art while playing
   tint_amount: 0.22      # 0..0.6, how strongly the album color washes the glass
@@ -18,7 +19,7 @@ behavior:
   open_on: hover         # hover | click   (click still works when hover)
   hover_delay: 250ms
   collapse_delay: 400ms
-  keep_open_on_shrink: true   # stay open when the island gets shorter under a still pointer
+  keep_open_on_shrink: true   # stay open when the island gets shorter under a still pointer; a move or click below it lets go
   open_hotkey: "Win+Alt+Space"
   ghost:
     enabled: true
@@ -68,19 +69,26 @@ activities:            # per activity kind: enabled, duration, priority
   updates.available:   { enabled: true, duration: 4.0s, priority: 1 }
   language.changed:    { enabled: true, duration: 1.2s, priority: 1 }
   keyboard.lock_keys:  { enabled: true, duration: 2.0s, priority: 3 }
-  workspace.changed:   { enabled: false }
+  workspace.changed:   { enabled: false }   # a monitor shows another workspace
+  wyndow.binding_mode: { enabled: true, duration: 1.2s, priority: 3 }
+  wyndow.paused:       { enabled: true, duration: 1.2s, priority: 3 }
+  wyndow.tiling_direction: { enabled: true, duration: 1.2s, priority: 3 }   # where the next window goes
+  wyndow.layout:       { enabled: true, duration: 1.2s, priority: 3 }   # a workspace goes scrolling or back
+  wyndow.scratchpad:   { enabled: false }
+  wyndow.config:       { enabled: true, duration: 4.0s, priority: 4 }   # rejected, or with warnings
   script:              { enabled: true, duration: 2.5s, priority: 2 }   # script widgets and hooks
 
 widgets:               # per-widget options; each widget issue defines its block
   media: { pause_others: true }   # pause the other players when one starts
   clock: { format: "%H:%M", alt_format: "%A, %d %B %Y %H:%M:%S" }
   workspaces:
-    wm: auto                      # auto | glazewm | komorebi
+    wm: auto                      # auto | wyndow | glazewm | komorebi
     hide_if_offline: true
-    wheel_monitor: focused        # Komorebi: focused | island (GlazeWM always uses the island's monitor)
+    wheel_monitor: focused        # Komorebi: focused | island (Wyndow and GlazeWM always use the island's monitor)
     wrap: true                    # the wheel goes on from the last workspace to the first
     show: dots                    # dots | names (unnamed workspaces go by their number, from 1)
     hide_empty_workspaces: false  # the displayed and focused ones stay
+    mark_occupied: false          # workspaces with windows drawn brighter than empty ones
   claude: { interval: 60s, cache_ttl: 120s, ring: five_hour, thresholds: [80, 95] }
   weather: { units: metric, interval: 10m, location: auto }  # auto | { lat, lon, name }
   stats: { cpu_interval: 2s, ram_interval: 5s, gpu_interval: 2s, history: 60, disk_volumes: [C, D, E, F], gpus: [] }
@@ -102,6 +110,7 @@ widgets:               # per-widget options; each widget issue defines its block
     sliders: [volume, brightness, mic]
     power: [lock, sleep, restart, shutdown]
   tray: { hook: true }           # false: the Tray view opens Windows' own overflow
+  apps: { group_by_workspace: true, other_monitors: true, untiled_row: true, show_minimized: true, middle_click_closes: true, right_click_menu: true }   # the Apps view, when a profile lists it
 
 scripts: []            # script widgets, see docs/SCRIPTS.md
 hooks: { enabled: false, port: 18923 }   # local hook endpoint, loopback only

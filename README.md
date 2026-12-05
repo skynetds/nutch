@@ -23,7 +23,7 @@ The island stays small while you work and grows when you rest the pointer on it.
 <img src="docs/images/home.png" width="720" alt="The Nutch island open on its Home view: the playing song, the weather and the date">
 </div>
 
-- **Closed island.** GlazeWM or Komorebi workspaces, the playing media with equalizer bars, the clock, Claude usage, Wi-Fi, Bluetooth, keyboard layout, battery, and badges for new notifications and updates. You choose what goes left, centre and right.
+- **Closed island.** Wyndow, GlazeWM or Komorebi workspaces, the playing media with equalizer bars, the clock, Claude usage, Wi-Fi, Bluetooth, keyboard layout, battery, and badges for new notifications and updates. You choose what goes left, centre and right.
 - **Popups.** Volume, brightness, mic mute, Caps/Num Lock, track changes, Bluetooth devices, charging, low battery, layout switches and notifications grow out of the island for a moment and go back.
 - **Home.** The playing media with album art, seek, shuffle and repeat, the weather (Open-Meteo, with an hourly forecast on click) and a calendar. The album colour tints the glass.
 - **System.** CPU, memory, GPUs, network and disks as tiles with live history. A click grows a tile into full details.
@@ -31,10 +31,11 @@ The island stays small while you work and grows when you rest the pointer on it.
 - **Inbox.** Windows' notification centre as cards grouped by app, plus pending winget, Scoop and Windows updates with "Update all".
 - **Calls.** In a Teams, Discord, WhatsApp or browser call the island shows a timer and a mute button that mutes the system mic.
 - **File shelf.** Drag files onto the island to park them, then drag them out somewhere else.
+- **Open apps.** An optional view of the open windows, as the taskbar would list them: your monitor by Komorebi workspace, the other monitors and untiled windows apart. Click to bring one up, middle-click to close it.
 - **Claude Code.** Usage rings for the 5-hour and weekly limits and, through Claude Code hooks, a live list of sessions that are working or waiting for you.
 - **Your own widgets.** Any script that prints JSON can be a widget, and a local hook endpoint lets other tools push values and popups (`docs/SCRIPTS.md`).
 - **Getting out of the way.** Clicks beside the island go through. Hold Alt over it to see and click through it, drag things across it, stash it with `Win+Alt+N`, hide it in fullscreen apps, or shrink it to a thin line for chosen apps.
-- **Themes.** Glass (default), milky light glass and solid graphite, a floating pill or an attached notch, the Windows accent or your own.
+- **Themes.** Glass (default), milky light glass, solid graphite and OLED black, with or without a shadow, a floating pill or an attached notch, the Windows accent or your own.
 - **Settings app.** Every option has a place in a settings app styled like the island. The YAML file stays the source of truth and both sides reload live.
 
 | System | Controls |
@@ -50,9 +51,19 @@ The island stays small while you work and grows when you rest the pointer on it.
 ## Requirements
 
 - Windows 11 23H2 or later (x64). Windows 10 is not supported.
-- Optional: [GlazeWM](https://github.com/glzr-io/glazewm) or [Komorebi](https://github.com/LGUG2Z/komorebi) for the workspace dots, [Claude Code](https://claude.com/claude-code) for the Claude widgets, winget or Scoop for update checks, a GPU whose driver reports its temperature (NVIDIA, or AMD and others through Windows, as Task Manager shows it).
+- Optional: [Wyndow](https://github.com/fmgoliveira/wyndow), [GlazeWM](https://github.com/glzr-io/glazewm) or [Komorebi](https://github.com/LGUG2Z/komorebi) for the workspace dots, [Claude Code](https://claude.com/claude-code) for the Claude widgets, winget or Scoop for update checks, a GPU whose driver reports its temperature (NVIDIA, or AMD and others through Windows, as Task Manager shows it).
 
 ## Install
+
+```powershell
+winget install fmgoliveira.Nutch
+```
+
+`winget upgrade` updates it, and Nutch's own Inbox lists the update when winget's checks are on. The installer (also on [Releases](https://github.com/fmgoliveira/nutch/releases) as `nutch-<version>-setup.exe`) installs for your user alone, without administrator rights: it copies Nutch to `%LOCALAPPDATA%\Programs\nutch`, lists it in Settings > Apps and the Start menu, starts it with Windows and starts it now.
+
+Notifications need one more step. The Inbox then says "Notifications are off. Click to allow them."; the click asks for administrator rights once, to trust the release's certificate, registers Nutch's package identity and restarts Nutch (see below for why). The identity stays through updates. If the weather says "Allow location", the click opens Windows' location settings: turn on location for desktop apps.
+
+### From the zip
 
 1. Download `nutch-<version>.zip` from [Releases](https://github.com/fmgoliveira/nutch/releases) and unpack it anywhere.
 2. In that folder, run:
@@ -73,7 +84,7 @@ The config lives in `%USERPROFILE%\.config\nutch\config.yaml` and is created wit
 
 ```yaml
 appearance:
-  theme: glass            # glass | milky | graphite
+  theme: glass            # glass | milky | graphite | oled
   shape: pill             # pill | notch
   offset_top: 5           # px below the top edge
 behavior:
@@ -113,7 +124,7 @@ cargo run -p nutch -- --config docs/examples/config.yaml
 
 Build the whole workspace, not just the `nutch` crate: `nutch.exe` needs `nutch_trayhook.dll` beside it. `cargo run -p nutch-settings` starts the settings app and `cargo test --workspace` runs the tests.
 
-A local build has no package identity, so the Inbox stays empty. `tools/dev-cert.ps1` creates a development certificate, trusts it (one administrator prompt) and registers the sparse package for your build. `tools/release.ps1` turns a release build into the same zip the releases use.
+A local build has no package identity, so the Inbox stays empty. `tools/dev-cert.ps1` creates a development certificate, trusts it (one administrator prompt) and registers the sparse package for your build. `tools/release.ps1` turns a release build into the same zip and installer the releases use (the installer when [Inno Setup 6](https://jrsoftware.org/isinfo.php) is installed). After a release, `tools/winget.ps1 -Version X.Y.Z` sends it to winget with [Komac](https://github.com/russellbanks/Komac).
 
 ## How it works
 

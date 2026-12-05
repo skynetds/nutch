@@ -16,10 +16,11 @@ pub enum Msg {
     ConfigChanged(Arc<Config>),
     /// The config file cannot be used; the last valid one stays.
     ConfigError(ConfigError),
-    /// GlazeWM's workspaces, or `None` when it cannot be reached.
-    /// The workspaces from one window manager (`Glazewm` or `Komorebi`), or
-    /// `None` when it went away.
+    /// The workspaces from one window manager (any but `Auto`), or `None`
+    /// when it went away.
     Workspaces(crate::config::WindowManager, Option<Vec<WorkspaceMonitor>>),
+    /// A binding mode, pause, scratchpad or config reload of Wyndow's.
+    Wyndow(crate::workspaces::WyndowEvent),
     /// What is playing, or `None`.
     Media(Option<Arc<Media>>),
     /// Volumes, and whether they come from a switch of device.
@@ -42,6 +43,8 @@ pub enum Msg {
     BluetoothManage(crate::bluetooth::Manage),
     /// The notification icons of other applications.
     Tray(std::sync::Arc<Vec<crate::tray::Icon>>),
+    /// The open app windows, while the Apps view is on screen.
+    Apps(Arc<crate::apps::Apps>),
     /// The panel brightness, and whether it is a change.
     Brightness(u8, bool),
     /// The battery, or `None` without one.

@@ -14,6 +14,8 @@ pub enum Action {
     ToggleBluetooth,
     ToggleWifi,
     ToggleDnd,
+    /// Flip Do not disturb between full and "Nutch only" (popups kept).
+    ToggleDndPopups,
     ToggleMicMute,
     /// Mute or unmute the call's microphones; the default one without a call.
     ToggleCallMute,
@@ -57,10 +59,18 @@ pub enum Action {
     OpenShelved(u64),
     /// Bring up the window this Claude Code session runs in.
     FocusSession(String),
+    /// Bring this window forward, restoring it if minimized.
+    FocusWindow(isize),
+    /// Ask this window to close, as its close button would.
+    CloseWindow(isize),
+    /// Open the menu to close or minimize this window.
+    WindowMenu(isize),
     /// Bring up the app of this application user model id.
     OpenApp(String),
     /// Open the settings app on this page.
     Settings(&'static str),
     /// Open a `ms-settings:` or other shell address.
     Open(String),
+    /// Register the package identity that notifications need, and restart.
+    AllowNotifications,
 }

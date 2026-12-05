@@ -3,11 +3,13 @@
 pub mod accent;
 pub mod action;
 pub mod activity;
+pub mod apps;
 pub mod bluetooth;
 pub mod calendar;
 pub mod call;
 pub mod claude;
 pub mod claude_hooks;
+pub mod claude_token;
 pub mod clock;
 pub mod config;
 pub mod controls;

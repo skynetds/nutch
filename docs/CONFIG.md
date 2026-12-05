@@ -25,7 +25,7 @@ The Home view's right tile. With `widgets.weather.location: auto` Windows is ask
 
 `widgets.controls` lists, in order, what the Controls view shows; unknown names are ignored and whatever the machine does not have is left out.
 
-- `toggles`: `wifi`, `bluetooth`, `dnd` (Do not disturb) and `mic_mute`. Each is a card with a round button, lit with the accent while on, and a click on the button switches it. A click elsewhere on the Wi-Fi or Bluetooth card grows it over the view (the grown header has the switch and a button to Windows settings); DND and mic mute have nothing to open, so their whole card switches. While the connection is wired, an Ethernet card stands between Wi-Fi and Bluetooth (with `wifi` listed); there is nothing to switch, so a click anywhere grows it (network name, IP address and link speed, with a button to Windows' Ethernet settings), and a right or middle click opens those settings. A right click switches a radio, or opens the Windows settings of the others; a middle click opens settings.
+- `toggles`: `wifi`, `bluetooth`, `dnd` (Do not disturb) and `mic_mute`. Each is a card with a round button, lit with the accent while on, and a click on the button switches it. A click elsewhere on the Wi-Fi or Bluetooth card grows it over the view (the grown header has the switch and a button to Windows settings); DND and mic mute have nothing to open, so their whole card switches; a right click on the DND card flips it between full and "Nutch only" (see the Inbox). While the connection is wired, an Ethernet card stands between Wi-Fi and Bluetooth (with `wifi` listed); there is nothing to switch, so a click anywhere grows it (network name, IP address and link speed, with a button to Windows' Ethernet settings), and a right or middle click opens those settings. A right click switches a radio, or opens the Windows settings of the others; a middle click opens settings.
 - `sliders`: `volume`, `brightness` (internal panels only) and `mic`. Dragging, clicking or the wheel (steps of 2) sets them; the chevron of volume and mic grows the device list, and a click makes one the default.
 - `power`: `lock`, `sleep`, `restart` and `shutdown`. Restart and shutdown need a second click within 3 s.
 
@@ -43,7 +43,7 @@ Do not disturb and changing the default audio device use undocumented Windows in
 
 The Inbox view lists Windows' notification center as cards grouped by app, newest first, with the pictures the toasts keep on this PC (web pictures are not fetched). A click brings the app up; the cross on a card, or a middle click, removes that notification, and "Clear all" removes all. The bell switches Do not disturb. The wheel scrolls a long list and changes view at its ends. The `notifications_badge` compact widget is a bell with a dot, shown while something arrived since the Inbox was last on screen; clicking it opens the Inbox.
 
-New notifications also pop up (`activities.notification`), except while Do not disturb is on or an Inbox is open. Windows' own banners are not touched.
+New notifications also pop up (`activities.notification`), except while an Inbox is open, and except while Do not disturb is on in its full flavour. With `behavior.dnd_popups` (or a right click on the bell or the DND card, until Nutch restarts) Do not disturb is "Nutch only": Windows' banners are held back, the notifications still reach the Inbox, and Nutch pops them up as usual. The bell and the DND card show the flavour: the bell icon lit for Nutch only, the quiet icon lit for full. Windows' own banners are not otherwise touched.
 
 Windows must allow access to notifications (Settings > Privacy & security > Notifications). `tools/dev-cert.ps1` gives a local build the package identity of D22. Windows hands the list over slowly, about 70 ms for each notification it holds, so popups trail Windows' banner by a few seconds when the notification center is full.
 
@@ -71,9 +71,28 @@ With it off, the view is one button that opens Windows' own overflow (Win+B, the
 
 Security software may object to a library loaded into Explorer. If it does, turn the switch off; do not work around it.
 
+## Apps
+
+The `apps` view lists the open app windows, as the taskbar would, so that windows the window manager leaves untiled, or many windows across workspaces and monitors, are not lost track of. It is off unless a profile lists it (settings: Layout), and nothing is tracked while it is not on screen (D42).
+
+Every island lists every window. Its own monitor's windows are split by komorebi workspace, each other monitor has one row ("Monitor 2", by the number Windows gives the display), and windows komorebi does not tile have a row of their own. Without komorebi (GlazeWM or no window manager) this monitor's windows are one "This monitor" row. The window in front is highlighted and minimized windows are dimmed; what does not fit scrolls.
+
+A click brings the window up (restoring it if minimized; komorebi switches to its workspace), a middle click asks it to close and a right click opens a menu to minimize or close it.
+
+| Key (`widgets.apps.`) | Default | |
+|---|---|---|
+| `group_by_workspace` | `true` | This monitor's windows by komorebi workspace; off, one "This monitor" row |
+| `other_monitors` | `true` | A row for each other monitor; off, only this monitor's windows |
+| `untiled_row` | `true` | Untiled windows in a row of their own; off, they sit with their monitor (over the workspace shown there). Only with komorebi |
+| `show_minimized` | `true` | List minimized windows |
+| `middle_click_closes` | `true` | A middle click closes the window |
+| `right_click_menu` | `true` | A right click opens the Minimize / Close menu; off, the island's own menu |
+
+Settings: Widgets, "Apps view".
+
 ## Claude usage
 
-The `claude` widget is a ring of the 5-hour or 7-day usage (`widgets.claude.ring`); right-click switches, middle-click fetches now, and a dot marks figures that are stale because Claude Code's token has expired. Nutch reads the token from `%CLAUDE_CONFIG_DIR%` or `~/.claude/.credentials.json`, never renews or logs it, and sends it only to `api.anthropic.com`. It asks every `interval`, unless the cached answer is younger than `cache_ttl`; when the service answers "too many requests" it waits `cache_ttl`, then twice as long each time, up to 15 minutes (a middle-click still asks). Without a credentials file the widget and its System view tile are absent. The `claude.threshold` popup fires when the 5-hour, 7-day or a per-model limit goes up past a level of `activities.claude.threshold.at`, or of `widgets.claude.thresholds` when `at` is not set.
+The `claude` widget is a ring of the 5-hour or 7-day usage (`widgets.claude.ring`); right-click switches, middle-click fetches now, and a dot marks figures that are stale because Claude Code's token has expired and could not be renewed. Nutch reads the token from `%CLAUDE_CONFIG_DIR%` or `~/.claude/.credentials.json`, never logs it, and sends it only to Anthropic. When the token is 30 s past expiry and Claude Code has not renewed it, Nutch renews it the way Claude Code does and writes the new tokens back into that file (only if the file did not change meanwhile); if Anthropic refuses the renewal, the dot stays until you sign in to Claude Code again. It asks every `interval`, unless the cached answer is younger than `cache_ttl`; when the service answers "too many requests" it waits `cache_ttl`, then twice as long each time, up to 15 minutes (a middle-click still asks). A limit whose reset time has passed reads 0 % until the next answer. Without a credentials file the widget and its System view tile are absent. The `claude.threshold` popup fires when the 5-hour, 7-day or a per-model limit goes up past a level of `activities.claude.threshold.at`, or of `widgets.claude.thresholds` when `at` is not set.
 
 ## Script widgets and hooks
 
@@ -85,7 +104,7 @@ With `hooks.enabled` and `widgets.claude.sessions.enabled`, what Claude Code's h
 
 ## Calls
 
-With `widgets.call.enabled`, a call is on while a program of `apps` (itself or the first of its parents that is listed), and not of `ignore`, uses a microphone for `start_after`; it ends `end_after` after the last such use stops. During a call the centre of the closed island shows the microphone and the timer (`show_timer`), a click on it mutes, and so does `mute_hotkey`, which Nutch holds only during a call (`hotkey_scope: call`) or all the time (`always`; without a call it mutes the default microphone). Mute is the system mute of the microphones the call uses; the stroke of the island turns red meanwhile. When the call ends, Nutch unmutes what it muted itself. The `call` view (first while a call is on, also in a profile that does not list it) has a mute tile, and the default output and input with their volumes and the devices to switch to; where Windows cannot be asked to switch, a click opens Sound settings. Popups: `call.started`, `call.ended` (the length), and mute changes as `audio.mic_mute`.
+With `widgets.call.enabled`, a call is on while a program of `apps` (itself or the first of its parents that is listed), and not of `ignore`, uses a microphone for `start_after`; it ends `end_after` after the last such use stops. During a call the closed island shows the microphone and the timer (`show_timer`) next to the clock, in the `slot` the chip joins (`center` by default, after the clock; `left` or `right` on the side nearest the centre; a profile that lists `call` places it itself), a click on it mutes, and so does `mute_hotkey`, which Nutch holds only during a call (`hotkey_scope: call`) or all the time (`always`; without a call it mutes the default microphone). Mute is the system mute of the microphones the call uses; the stroke of the island turns red meanwhile. When the call ends, Nutch unmutes what it muted itself. The `call` view (first while a call is on, also in a profile that does not list it) has a mute tile, and the default output and input with their volumes and the devices to switch to; where Windows cannot be asked to switch, a click opens Sound settings. Popups: `call.started`, `call.ended` (the length), and mute changes as `audio.mic_mute`.
 
 ## File shelf
 
@@ -105,6 +124,7 @@ widgets:
     mute_hotkey: "Ctrl+Alt+M"
     hotkey_scope: call      # call | always
     show_timer: true
+    slot: center            # left | center | right: where the chip sits in the closed island
 activities:
   shelf.added:      { enabled: true, duration: 1.5s, priority: 2 }
   claude.needs_you: { enabled: true, duration: 6s, priority: 4 }   # also comes out of the stash
@@ -123,11 +143,12 @@ While a listed executable is in front: `hide` hides the island on that monitor; 
 
 ```yaml
 appearance:
-  theme: glass           # glass | milky | graphite (themes in docs/design/tokens.yaml)
+  theme: glass           # glass | milky | graphite | oled (themes in docs/design/tokens.yaml; oled = pure black, no edges, D43)
   shape: pill            # pill | notch                      (D17)
   offset_top: 5          # 0..32 for pill; ignored for notch (D6)
   spacing: 12            # 0..32, space between the items of the closed island
   surface: auto          # auto | acrylic | solid   (auto = acrylic unless battery saver or transparency is off)
+  shadow: true           # the drop shadow under the island and its menus; a color.glass.shadow.opacity token wins (D43)
   accent: system         # system | "#RRGGBB"
   media_tint: true       # tint accent from album art while playing
   tint_amount: 0.22      # 0..0.6, how strongly the album color washes the glass
@@ -140,7 +161,8 @@ behavior:
   open_on: hover         # hover | click   (click still works when hover)
   hover_delay: 250ms
   collapse_delay: 400ms
-  keep_open_on_shrink: true   # stay open when the island gets shorter under a still pointer
+  keep_open_on_shrink: true   # stay open when the island gets shorter under a still pointer; a move or click below it lets go
+  dnd_popups: false      # Do not disturb: false = full (no popups), true = "Nutch only" (Windows banners off, popups still expand the island)
   open_hotkey: "Win+Alt+Space"
   ghost:
     enabled: true
@@ -190,19 +212,28 @@ activities:            # per activity kind: enabled, duration, priority
   updates.available:   { enabled: true, duration: 4.0s, priority: 1 }
   language.changed:    { enabled: true, duration: 1.2s, priority: 1 }
   keyboard.lock_keys:  { enabled: true, duration: 2.0s, priority: 3 }
-  workspace.changed:   { enabled: false }
+  # Window manager popups follow the workspaces widget or the compact wheel.
+  # With neither in use, set `enabled: true` on the ones wanted.
+  workspace.changed:   { enabled: false }   # a monitor shows another workspace
+  wyndow.binding_mode: { enabled: true, duration: 1.2s, priority: 3 }
+  wyndow.paused:       { enabled: true, duration: 1.2s, priority: 3 }
+  wyndow.tiling_direction: { enabled: true, duration: 1.2s, priority: 3 }   # where the next window goes
+  wyndow.layout:       { enabled: true, duration: 1.2s, priority: 3 }   # a workspace goes scrolling or back
+  wyndow.scratchpad:   { enabled: false }
+  wyndow.config:       { enabled: true, duration: 4.0s, priority: 4 }   # rejected, or with warnings
   script:              { enabled: true, duration: 2.5s, priority: 2 }   # script widgets and hooks
 
 widgets:               # per-widget options; each widget issue defines its block
   media: { pause_others: true }   # pause the other players when one starts
   clock: { format: "%H:%M", alt_format: "%A, %d %B %Y %H:%M:%S" }
   workspaces:
-    wm: auto                      # auto | glazewm | komorebi
+    wm: auto                      # auto | wyndow | glazewm | komorebi
     hide_if_offline: true
-    wheel_monitor: focused        # Komorebi: focused | island (GlazeWM always uses the island's monitor)
+    wheel_monitor: focused        # Komorebi: focused | island (Wyndow and GlazeWM always use the island's monitor)
     wrap: true                    # the wheel goes on from the last workspace to the first
     show: dots                    # dots | names (unnamed workspaces go by their number, from 1)
     hide_empty_workspaces: false  # the displayed and focused ones stay
+    mark_occupied: false          # workspaces with windows drawn brighter than empty ones
   claude: { interval: 60s, cache_ttl: 120s, ring: five_hour, thresholds: [80, 95] }
   weather: { units: metric, interval: 10m, location: auto }  # auto | { lat, lon, name }
   stats: { cpu_interval: 2s, ram_interval: 5s, gpu_interval: 2s, history: 60, disk_volumes: [C, D, E, F], gpus: [] }
@@ -224,6 +255,7 @@ widgets:               # per-widget options; each widget issue defines its block
     sliders: [volume, brightness, mic]
     power: [lock, sleep, restart, shutdown]
   tray: { hook: true }           # false: the Tray view opens Windows' own overflow
+  apps: { group_by_workspace: true, other_monitors: true, untiled_row: true, show_minimized: true, middle_click_closes: true, right_click_menu: true }
 
 scripts: []            # script widgets, see docs/SCRIPTS.md
 hooks: { enabled: false, port: 18923 }   # local hook endpoint, loopback only

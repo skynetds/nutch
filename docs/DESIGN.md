@@ -43,7 +43,7 @@ Laid out like Windows 11 Settings: a page list with icons on the left, then a ti
 
 ## Call mode
 
-- **Compact chip:** replaces the centre slot during a call: mic glyph + timer (`compact` type, tabular figures). Live: glyph `state.good`. Muted: mic-off glyph `state.crit` and the island stroke cross-faded to `state.crit` at 60%. No words.
+- **Compact chip:** joins a slot during a call (`widgets.call.slot`, centre by default, after the clock, which stays; on the left or right, at the end nearest the centre): mic glyph + timer (`compact` type, tabular figures). Live: glyph `state.good`. Muted: mic-off glyph `state.crit` and the island stroke cross-faded to `state.crit` at 60%. No words.
 - **Call view:** left column, the timer in `display_lg` over a 96 px round mute tile (`tile`; `state.crit` fill when muted, mic-off glyph). Right column, two rows (output, input): icon, device name, chevron; the chevron opens the device list in place inside the tile. A slider under each. The call app's icon and name as a `caption` at the bottom.
 - **Popups:** `call.started` (app icon + name), `call.ended` (call length).
 
@@ -86,6 +86,7 @@ One view visible at a time, horizontal pages, mouse wheel to move, **no tabs**. 
 | System | 4 equal tiles (CPU, RAM, GPU, NET) in a row; second row for GPU1, disk, Claude when enabled. Tile: icon top-left, value `display_md`, 60-point sparkline 30 px tall at the bottom. |
 | Controls | Row 1: Wi-Fi and Bluetooth cards 60 px (an Ethernet card between them while wired): a 36 px round switch (solid accent while on), the network or device name (or device count) with a state line, and a chevron. Row 2: icon cards for DND, mic mute and the tray beside the power mode (three icons on one card). Then the sliders (volume, brightness, mic) on one card, 38 px each. Footer: power buttons at the left (an armed one turns red for 3 s), and at the right edge the keyboard layouts next to the battery. The Wi-Fi, Ethernet and Bluetooth cards, the tray card and the slider chevrons grow over the whole view with `spring.morph`, like a System tile: a header (round back button, title, refresh, settings, switch) over a scrolling list; the one in use stands on an accent card, actions are pills ("Connect", "Disconnect", "Pair"), and the tray is a grid of icons with their names (the tooltip, else the program), six to a row. |
 | Tray | Inside Controls (see above). As a view of its own, only in a profile without Controls: a grid of tray icons 20 px in 36 px cells. |
+| Apps | "Open apps" in `title` with the window count in `caption` on a 36 px row (`size.apps.header`). Then rows of app icons, 20 px (`size.apps.icon`) in 36 px cells (`size.apps.cell`), each row's label in `caption` (secondary) in a 96 px column (`size.apps.label`); a row wraps when full. 4 px (`space[0]`) between rows, 16 px (`space[3]`) between this monitor's rows and the rest. The window in front on an accent tile, minimized windows at the secondary ink's opacity, hover as `tile`; the wheel scrolls what does not fit. |
 | Inbox | "Notifications" with a Do not disturb button and "Clear all"; each app's icon and name over its cards: a large picture on top when the toast has one, its own 40 px picture beside the title (a circle if it asks), how long ago, and up to three lines of body; a cross replaces the time on hover. Then the updates as cards, and "Open Notification Center" at the bottom. The list scrolls. With nothing to list, a bell and "No notifications" in the middle of the smaller height. Removing takes a card away at once. |
 
 The media tile adds shuffle and repeat where the player has them (accent while on), and a click on the progress bar seeks. A button at the end of the title's line brings up the app that is playing: its window if it has one, else the shell starts it.
@@ -102,7 +103,7 @@ View order, visibility and contents are config (`views:`).
 
 | Component | Spec |
 |---|---|
-| Workspace dots | 6 px dots, 5 px gap, `track` color; active dot 16 px wide in `ink.primary`; width animates with `spring.morph`. Hover shows the workspace name as a caption under the island (Peek). Click focuses. |
+| Workspace dots | 6 px dots, 5 px gap, `track` color; active dot 16 px wide in `ink.primary`; with `mark_occupied`, dots of workspaces holding windows in `ink.secondary`; width animates with `spring.morph`. Hover shows the workspace name as a caption under the island (Peek). Click focuses. |
 | Glyph | 14 px icon + optional value (`compact` type), 8 px between icon and value. Alert variant uses `state.*`. Badge: 6 px dot top-right in accent. |
 | Meter ring | 14 px diameter, 2 px stroke, track `track`, fill `ink.primary` or `state.*` past thresholds. |
 | Tile | `tile` fill, radius `concentric` (14), padding 14. Hover → `tile.hover_opacity`. Press → scale 0.98 with `spring.pop`. |

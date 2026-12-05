@@ -118,8 +118,16 @@ pub fn appearance(ui: &mut Ui, config: &mut Config) {
             ui,
             '\u{E771}',
             "Theme",
-            "Dark glass, light glass or solid graphite",
+            "Dark glass, light glass, solid graphite or OLED black",
             &mut a.theme,
+        );
+        divider(ui);
+        toggle(
+            ui,
+            '\u{E81E}',
+            "Shadow",
+            "A soft shadow under the island",
+            &mut a.shadow,
         );
     });
     section(ui, "Color", |ui| {
@@ -311,8 +319,16 @@ pub fn behavior(
             ui,
             '\u{E740}',
             "Stay open when the island shrinks",
-            "When it gets shorter under a still pointer, as when scrolling to a smaller view",
+            "When it gets shorter under a still pointer; moving or clicking below it lets go",
             &mut b.keep_open_on_shrink,
+        );
+        divider(ui);
+        toggle(
+            ui,
+            '\u{E7ED}',
+            "Popups during Do not disturb",
+            "Windows' banners stay away but notifications still pop up in Nutch; a right click on the bell flips it",
+            &mut b.dnd_popups,
         );
         divider(ui);
         hotkey(ui, '\u{E765}', "Open hotkey", &mut b.open_hotkey, capturing);

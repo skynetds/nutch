@@ -66,6 +66,7 @@ size:
   expanded:  { width: 640, min_height: 240, max_height: 440 }
   hit_min: 28
   strip:    { width: 120, height: 4 }   # app_rules mode `strip`
+  apps:     { label: 96, header: 36, cell: 36, icon: 20 }   # Apps view: label column, title row, icon cells, icons
 radius:
   island: half_height        # height / 2, capped at radius.island_max
   island_max: 30
@@ -142,6 +143,11 @@ themes:
     color.glass.fallback: "#222326"
     color.glass.stroke_opacity: 0.08
     color.glass.highlight_opacity: 0.05
+  oled:                        # pure black, no edges: blends into the screen's black frame
+    color.glass.opaque: true
+    color.glass.fallback: "#000000"
+    color.glass.stroke_opacity: 0
+    color.glass.highlight_opacity: 0
 
 behavior_defaults:
   hover_delay_ms: 250

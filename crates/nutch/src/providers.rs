@@ -9,8 +9,8 @@ use nutch_core::tokens;
 
 use crate::ui::pages::{inbox, tray as tray_view};
 use nutch_providers::{
-    audio, bluetooth, brightness, claude, disk, dnd, glazewm, gpu, hooks, komorebi, media, network,
-    notifications, power, scripts, stats, traffic, tray, updates, weather,
+    apps, audio, bluetooth, brightness, claude, disk, dnd, glazewm, gpu, hooks, komorebi, media,
+    network, notifications, power, scripts, stats, traffic, tray, updates, weather, wyndow,
 };
 
 /// `docs/DESIGN.md#expanded-views`: album art in the Home view.
@@ -36,6 +36,7 @@ fn has_view(config: &Config, view: View) -> bool {
 /// How to ask providers to do things. `None` while one is not running.
 #[derive(Default)]
 pub struct Commands {
+    pub wyndow: Option<wyndow::Commands>,
     pub glazewm: Option<glazewm::Commands>,
     pub komorebi: Option<komorebi::Commands>,
     pub media: Option<media::Commands>,
@@ -79,14 +80,33 @@ pub fn restart(host: &mut Host, tx: &Sender<Msg>, config: &ProviderConfig, scale
     host.stop_all();
     let mut commands = Commands::default();
     let wheel = config.behavior.scroll.compact == nutch_core::config::CompactScroll::Workspaces;
-    if used(config, "workspaces") || wheel {
+    // The window manager popups need it too, once asked for by name.
+    let a = &config.activities;
+    let popups = [
+        &a.workspace_changed,
+        &a.wyndow_binding_mode,
+        &a.wyndow_paused,
+        &a.wyndow_tiling_direction,
+        &a.wyndow_layout,
+        &a.wyndow_scratchpad,
+        &a.wyndow_config,
+    ]
+    .iter()
+    .any(|popup| popup.enabled == Some(true));
+    if used(config, "workspaces") || wheel || popups {
         let wm = config.widgets.workspaces.wm;
-        if wm != WindowManager::Komorebi {
+        let runs = |one| wm == WindowManager::Auto || wm == one;
+        if runs(WindowManager::Wyndow) {
+            let (provider, handle) = wyndow::Wyndow::new();
+            start(host, Box::new(provider), tx, config);
+            commands.wyndow = Some(handle);
+        }
+        if runs(WindowManager::Glazewm) {
             let (provider, handle) = glazewm::GlazeWm::new();
             start(host, Box::new(provider), tx, config);
             commands.glazewm = Some(handle);
         }
-        if wm != WindowManager::Glazewm {
+        if runs(WindowManager::Komorebi) {
             let (provider, handle) = komorebi::Komorebi::new();
             start(host, Box::new(provider), tx, config);
             commands.komorebi = Some(handle);
@@ -167,6 +187,12 @@ pub fn restart(host: &mut Host, tx: &Sender<Msg>, config: &ProviderConfig, scale
         let side = (tray_view::ICON * scale).round() as u32;
         let provider = tray::TrayProvider::new(side);
         start(host, Box::new(provider), tx, config);
+    }
+    // Started idle: it follows the windows only while the view is looked at.
+    if has_view(config, View::Apps) {
+        let side = (tokens::get().size.apps.icon * scale).round() as u32;
+        let provider = apps::AppsProvider::new(side);
+        start_idle(host, Box::new(provider), tx, config);
     }
     if toggle("dnd") || inbox {
         let (provider, handle) = dnd::DndProvider::new();

@@ -73,6 +73,7 @@ pub enum Theme {
     Glass,
     Milky,
     Graphite,
+    Oled,
 }
 
 impl Theme {
@@ -82,6 +83,7 @@ impl Theme {
             Theme::Glass => "glass",
             Theme::Milky => "milky",
             Theme::Graphite => "graphite",
+            Theme::Oled => "oled",
         }
     }
 }
@@ -105,6 +107,8 @@ pub struct Appearance {
     /// Space between the items of the closed island, 0 to 32.
     pub spacing: f32,
     pub surface: Surface,
+    /// The drop shadow under the island.
+    pub shadow: bool,
     /// `system` or `#RRGGBB`.
     pub accent: String,
     pub media_tint: bool,
@@ -128,6 +132,7 @@ impl Default for Appearance {
             offset_top: 5.0,
             spacing: 12.0,
             surface: Surface::Auto,
+            shadow: true,
             accent: "system".to_owned(),
             media_tint: true,
             tint_amount: 0.22,
@@ -242,9 +247,14 @@ pub struct Behavior {
     pub scroll: Scroll,
     /// When the open island gets shorter under a still pointer (the wheel
     /// moves to a smaller view, a notification goes), it keeps catching the
-    /// pointer where its old bottom edge was until the pointer moves off, so
-    /// it does not close.
+    /// pointer where its old bottom edge was, so it does not close. A move or
+    /// a click in that empty strip lets go; a click there without moving
+    /// first is spent doing so.
     pub keep_open_on_shrink: bool,
+    /// While Do not disturb is on, notifications still pop up in Nutch (and
+    /// Windows' own banners stay away). A right click on the bell or the DND
+    /// card flips it until Nutch restarts; this is where it starts.
+    pub dnd_popups: bool,
 }
 
 impl Default for Behavior {
@@ -263,6 +273,7 @@ impl Default for Behavior {
             app_rules: Vec::new(),
             scroll: Scroll::default(),
             keep_open_on_shrink: true,
+            dnd_popups: false,
         }
     }
 }
@@ -290,6 +301,8 @@ pub enum View {
     Call,
     /// The parked files.
     Shelf,
+    /// The open app windows, as the taskbar would list them.
+    Apps,
 }
 
 /// What there is to show right now, which decides the views offered.
@@ -471,6 +484,18 @@ pub struct Activities {
     pub keyboard_lock_keys: ActivityOverride,
     #[serde(rename = "workspace.changed")]
     pub workspace_changed: ActivityOverride,
+    #[serde(rename = "wyndow.binding_mode")]
+    pub wyndow_binding_mode: ActivityOverride,
+    #[serde(rename = "wyndow.paused")]
+    pub wyndow_paused: ActivityOverride,
+    #[serde(rename = "wyndow.tiling_direction")]
+    pub wyndow_tiling_direction: ActivityOverride,
+    #[serde(rename = "wyndow.layout")]
+    pub wyndow_layout: ActivityOverride,
+    #[serde(rename = "wyndow.scratchpad")]
+    pub wyndow_scratchpad: ActivityOverride,
+    #[serde(rename = "wyndow.config")]
+    pub wyndow_config: ActivityOverride,
     /// What script widgets and the hook endpoint announce.
     pub script: ActivityOverride,
 }
@@ -498,8 +523,8 @@ pub struct Workspaces {
     /// Which window manager's workspaces to show.
     pub wm: WindowManager,
     pub hide_if_offline: bool,
-    /// With Komorebi, which monitor the wheel switches. GlazeWM's wheel always
-    /// switches the island's own monitor.
+    /// With Komorebi, which monitor the wheel switches. The wheel of Wyndow and
+    /// GlazeWM always switches the island's own monitor.
     pub wheel_monitor: WheelMonitor,
     /// Whether the wheel goes on from the last workspace to the first, and
     /// back.
@@ -510,6 +535,9 @@ pub struct Workspaces {
     /// Leaves out workspaces without windows. The displayed and the focused
     /// ones stay, empty or not.
     pub hide_empty_workspaces: bool,
+    /// Tells apart the workspaces with windows from the empty ones: a brighter
+    /// dot, or brighter text by name. The displayed one is drawn as before.
+    pub mark_occupied: bool,
 }
 
 impl Default for Workspaces {
@@ -521,6 +549,7 @@ impl Default for Workspaces {
             wrap: true,
             show: WorkspaceLabels::default(),
             hide_empty_workspaces: false,
+            mark_occupied: false,
         }
     }
 }
@@ -551,9 +580,10 @@ pub enum WorkspaceLabels {
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(rename_all = "lowercase")]
 pub enum WindowManager {
-    /// Whichever of the two is running.
+    /// Whichever is running; Wyndow first.
     #[default]
     Auto,
+    Wyndow,
     Glazewm,
     Komorebi,
 }
@@ -634,6 +664,8 @@ pub struct Call {
     pub mute_hotkey: String,
     pub hotkey_scope: HotkeyScope,
     pub show_timer: bool,
+    /// The compact slot the call chip joins, unless the profile places it.
+    pub slot: Slot,
 }
 
 impl Default for Call {
@@ -656,6 +688,7 @@ impl Default for Call {
             mute_hotkey: "Ctrl+Alt+M".to_owned(),
             hotkey_scope: HotkeyScope::Call,
             show_timer: true,
+            slot: Slot::Center,
         }
     }
 }
@@ -954,6 +987,40 @@ impl Default for Tray {
     }
 }
 
+/// The Apps view. The view itself is the main switch: only a profile that
+/// lists it has it, and nothing is tracked otherwise.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(default, deny_unknown_fields)]
+pub struct AppsView {
+    /// Split this monitor's windows by komorebi workspace. Off, or without
+    /// komorebi, they are one "This monitor" row.
+    pub group_by_workspace: bool,
+    /// A row for each other monitor. Off, only this monitor's windows.
+    pub other_monitors: bool,
+    /// Windows the window manager does not tile in a row of their own. Off,
+    /// they sit with their monitor. Only with komorebi.
+    pub untiled_row: bool,
+    /// List minimized windows, dimmed.
+    pub show_minimized: bool,
+    /// A middle click closes the window.
+    pub middle_click_closes: bool,
+    /// A right click opens a menu to close or minimize the window.
+    pub right_click_menu: bool,
+}
+
+impl Default for AppsView {
+    fn default() -> Self {
+        AppsView {
+            group_by_workspace: true,
+            other_monitors: true,
+            untiled_row: true,
+            show_minimized: true,
+            middle_click_closes: true,
+            right_click_menu: true,
+        }
+    }
+}
+
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(default, deny_unknown_fields)]
 pub struct Widgets {
@@ -974,6 +1041,7 @@ pub struct Widgets {
     pub bluetooth: Bluetooth,
     pub controls: Controls,
     pub tray: Tray,
+    pub apps: AppsView,
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
@@ -1237,6 +1305,9 @@ impl Config {
         }
         if !appearance.tokens.contains_key("color.media_tint_opacity") {
             tokens.color.media_tint_opacity = appearance.tint_amount;
+        }
+        if !appearance.shadow && !appearance.tokens.contains_key("color.glass.shadow.opacity") {
+            tokens.color.glass.shadow.opacity = 0.0;
         }
         if appearance.accent != "system" {
             tokens.color.accent = appearance.accent.clone();

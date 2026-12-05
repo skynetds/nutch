@@ -11,6 +11,7 @@
         "offset_top": 5.0,
         "spacing": 12.0,
         "surface": "auto",
+        "shadow": true,
         "accent": "system",
         "media_tint": true,
         "tint_amount": 0.2199999988079071,
@@ -42,7 +43,8 @@
           "expanded": "pages",
           "invert": true
         },
-        "keep_open_on_shrink": true
+        "keep_open_on_shrink": true,
+        "dnd_popups": false
       }
     },
     "monitors": {
@@ -133,6 +135,12 @@
         "language.changed": {},
         "keyboard.lock_keys": {},
         "workspace.changed": {},
+        "wyndow.binding_mode": {},
+        "wyndow.paused": {},
+        "wyndow.tiling_direction": {},
+        "wyndow.layout": {},
+        "wyndow.scratchpad": {},
+        "wyndow.config": {},
         "script": {}
       }
     },
@@ -162,7 +170,8 @@
           "wheel_monitor": "focused",
           "wrap": true,
           "show": "dots",
-          "hide_empty_workspaces": false
+          "hide_empty_workspaces": false,
+          "mark_occupied": false
         },
         "claude": {
           "interval": "1m",
@@ -195,7 +204,8 @@
           "end_after": "2s",
           "mute_hotkey": "Ctrl+Alt+M",
           "hotkey_scope": "call",
-          "show_timer": true
+          "show_timer": true,
+          "slot": "center"
         },
         "shelf": {
           "radius": 60.0,
@@ -269,6 +279,14 @@
         },
         "tray": {
           "hook": true
+        },
+        "apps": {
+          "group_by_workspace": true,
+          "other_monitors": true,
+          "untiled_row": true,
+          "show_minimized": true,
+          "middle_click_closes": true,
+          "right_click_menu": true
         }
       }
     },
@@ -317,6 +335,11 @@
           "$ref": "#/$defs/Surface",
           "default": "auto"
         },
+        "shadow": {
+          "description": "The drop shadow under the island.",
+          "type": "boolean",
+          "default": true
+        },
         "accent": {
           "description": "`system` or `#RRGGBB`.",
           "type": "string",
@@ -362,7 +385,8 @@
       "enum": [
         "glass",
         "milky",
-        "graphite"
+        "graphite",
+        "oled"
       ]
     },
     "Shape": {
@@ -451,9 +475,14 @@
           }
         },
         "keep_open_on_shrink": {
-          "description": "When the open island gets shorter under a still pointer (the wheel\nmoves to a smaller view, a notification goes), it keeps catching the\npointer where its old bottom edge was until the pointer moves off, so\nit does not close.",
+          "description": "When the open island gets shorter under a still pointer (the wheel\nmoves to a smaller view, a notification goes), it keeps catching the\npointer where its old bottom edge was, so it does not close. A move or\na click in that empty strip lets go; a click there without moving\nfirst is spent doing so.",
           "type": "boolean",
           "default": true
+        },
+        "dnd_popups": {
+          "description": "While Do not disturb is on, notifications still pop up in Nutch (and\nWindows' own banners stay away). A right click on the bell or the DND\ncard flips it until Nutch restarts; this is where it starts.",
+          "type": "boolean",
+          "default": false
         }
       },
       "additionalProperties": false
@@ -631,6 +660,11 @@
           "description": "The parked files.",
           "type": "string",
           "const": "shelf"
+        },
+        {
+          "description": "The open app windows, as the taskbar would list them.",
+          "type": "string",
+          "const": "apps"
         }
       ]
     },
@@ -706,6 +740,30 @@
           "default": {}
         },
         "workspace.changed": {
+          "$ref": "#/$defs/ActivityOverride",
+          "default": {}
+        },
+        "wyndow.binding_mode": {
+          "$ref": "#/$defs/ActivityOverride",
+          "default": {}
+        },
+        "wyndow.paused": {
+          "$ref": "#/$defs/ActivityOverride",
+          "default": {}
+        },
+        "wyndow.tiling_direction": {
+          "$ref": "#/$defs/ActivityOverride",
+          "default": {}
+        },
+        "wyndow.layout": {
+          "$ref": "#/$defs/ActivityOverride",
+          "default": {}
+        },
+        "wyndow.scratchpad": {
+          "$ref": "#/$defs/ActivityOverride",
+          "default": {}
+        },
+        "wyndow.config": {
           "$ref": "#/$defs/ActivityOverride",
           "default": {}
         },
@@ -809,7 +867,8 @@
             "wheel_monitor": "focused",
             "wrap": true,
             "show": "dots",
-            "hide_empty_workspaces": false
+            "hide_empty_workspaces": false,
+            "mark_occupied": false
           }
         },
         "claude": {
@@ -848,7 +907,8 @@
             "end_after": "2s",
             "mute_hotkey": "Ctrl+Alt+M",
             "hotkey_scope": "call",
-            "show_timer": true
+            "show_timer": true,
+            "slot": "center"
           }
         },
         "shelf": {
@@ -947,6 +1007,17 @@
           "default": {
             "hook": true
           }
+        },
+        "apps": {
+          "$ref": "#/$defs/AppsView",
+          "default": {
+            "group_by_workspace": true,
+            "other_monitors": true,
+            "untiled_row": true,
+            "show_minimized": true,
+            "middle_click_closes": true,
+            "right_click_menu": true
+          }
         }
       },
       "additionalProperties": false
@@ -1036,7 +1107,7 @@
           "default": true
         },
         "wheel_monitor": {
-          "description": "With Komorebi, which monitor the wheel switches. GlazeWM's wheel always\nswitches the island's own monitor.",
+          "description": "With Komorebi, which monitor the wheel switches. The wheel of Wyndow and\nGlazeWM always switches the island's own monitor.",
           "$ref": "#/$defs/WheelMonitor",
           "default": "focused"
         },
@@ -1054,6 +1125,11 @@
           "description": "Leaves out workspaces without windows. The displayed and the focused\nones stay, empty or not.",
           "type": "boolean",
           "default": false
+        },
+        "mark_occupied": {
+          "description": "Tells apart the workspaces with windows from the empty ones: a brighter\ndot, or brighter text by name. The displayed one is drawn as before.",
+          "type": "boolean",
+          "default": false
         }
       },
       "additionalProperties": false
@@ -1064,12 +1140,13 @@
         {
           "type": "string",
           "enum": [
+            "wyndow",
             "glazewm",
             "komorebi"
           ]
         },
         {
-          "description": "Whichever of the two is running.",
+          "description": "Whichever is running; Wyndow first.",
           "type": "string",
           "const": "auto"
         }
@@ -1226,6 +1303,11 @@
         "show_timer": {
           "type": "boolean",
           "default": true
+        },
+        "slot": {
+          "description": "The compact slot the call chip joins, unless the profile places it.",
+          "$ref": "#/$defs/Slot",
+          "default": "center"
         }
       },
       "additionalProperties": false
@@ -1243,6 +1325,14 @@
           "type": "string",
           "const": "call"
         }
+      ]
+    },
+    "Slot": {
+      "type": "string",
+      "enum": [
+        "left",
+        "center",
+        "right"
       ]
     },
     "Shelf": {
@@ -1563,6 +1653,43 @@
       },
       "additionalProperties": false
     },
+    "AppsView": {
+      "description": "The Apps view. The view itself is the main switch: only a profile that\nlists it has it, and nothing is tracked otherwise.",
+      "type": "object",
+      "properties": {
+        "group_by_workspace": {
+          "description": "Split this monitor's windows by komorebi workspace. Off, or without\nkomorebi, they are one \"This monitor\" row.",
+          "type": "boolean",
+          "default": true
+        },
+        "other_monitors": {
+          "description": "A row for each other monitor. Off, only this monitor's windows.",
+          "type": "boolean",
+          "default": true
+        },
+        "untiled_row": {
+          "description": "Windows the window manager does not tile in a row of their own. Off,\nthey sit with their monitor. Only with komorebi.",
+          "type": "boolean",
+          "default": true
+        },
+        "show_minimized": {
+          "description": "List minimized windows, dimmed.",
+          "type": "boolean",
+          "default": true
+        },
+        "middle_click_closes": {
+          "description": "A middle click closes the window.",
+          "type": "boolean",
+          "default": true
+        },
+        "right_click_menu": {
+          "description": "A right click opens a menu to close or minimize the window.",
+          "type": "boolean",
+          "default": true
+        }
+      },
+      "additionalProperties": false
+    },
     "Script": {
       "description": "One script widget (`docs/SCRIPTS.md`).",
       "type": "object",
@@ -1638,14 +1765,6 @@
         "text",
         "ring",
         "icon"
-      ]
-    },
-    "Slot": {
-      "type": "string",
-      "enum": [
-        "left",
-        "center",
-        "right"
       ]
     },
     "Hooks": {

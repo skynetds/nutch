@@ -2,8 +2,9 @@
 //! komorebi's state means in the store's terms. Pure.
 
 use serde::Deserialize;
-use serde::de::IgnoredAny;
 
+use crate::activity::Kind;
+use crate::config::WindowManager;
 use crate::store::{Workspace, WorkspaceMonitor};
 
 /// What a click or a scroll asks of the window manager.
@@ -17,8 +18,146 @@ pub enum Command {
     },
 }
 
-/// The GlazeWM command for it, as Nutch sent it before.
-pub fn glazewm(command: &Command) -> String {
+/// Whether what `from` says replaces what the store has from `current`.
+/// Wyndow also serves GlazeWM's protocol, so while it is the source the
+/// GlazeWM answers are left aside. Only the source itself can say it is gone.
+pub fn accepts(current: Option<WindowManager>, from: WindowManager, online: bool) -> bool {
+    match current {
+        None => true,
+        Some(current) if current == from => true,
+        Some(current) => {
+            online && !(current == WindowManager::Wyndow && from == WindowManager::Glazewm)
+        }
+    }
+}
+
+/// Something Wyndow said that is not about its workspaces.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum WyndowEvent {
+    /// The binding modes now on, by the names to show.
+    BindingModes(Vec<String>),
+    Paused(bool),
+    /// The side the next window goes to (`left`, `right`, `up` or `down`),
+    /// or `None` once that is used or taken away.
+    Presel(Option<String>),
+    /// A workspace is now scrolling, or a tree again.
+    Layout {
+        workspace: String,
+        scroll: bool,
+    },
+    Scratchpad {
+        name: String,
+        shown: bool,
+    },
+    /// A reload of its config: whether it was taken, and how many errors or
+    /// warnings came with it.
+    Config {
+        reloaded: bool,
+        problems: usize,
+    },
+}
+
+/// What a Wyndow event pops up.
+#[derive(Debug, PartialEq, Eq)]
+pub struct Popup {
+    pub kind: Kind,
+    /// Segoe Fluent Icons.
+    pub icon: char,
+    pub text: String,
+    /// In the warning color.
+    pub warning: bool,
+}
+
+/// `None` where there is nothing to say: a config reloaded without warnings,
+/// or a presel gone, which also happens as it is used or the focus moves.
+pub fn wyndow_popup(event: &WyndowEvent) -> Option<Popup> {
+    let popup = |kind, icon, text: String| Popup {
+        kind,
+        icon,
+        text,
+        warning: false,
+    };
+    Some(match event {
+        WyndowEvent::BindingModes(names) => {
+            let text = if names.is_empty() {
+                "Binding mode off".to_owned()
+            } else {
+                format!("Mode: {}", names.join(", "))
+            };
+            popup(Kind::WyndowBindingMode, '\u{E765}', text)
+        }
+        WyndowEvent::Paused(paused) => {
+            let (icon, text) = if *paused {
+                ('\u{E769}', "Wyndow paused")
+            } else {
+                ('\u{E768}', "Wyndow resumed")
+            };
+            popup(Kind::WyndowPaused, icon, text.to_owned())
+        }
+        WyndowEvent::Presel(side) => {
+            let (icon, place) = match side.as_deref()? {
+                "left" => ('\u{E72B}', "on the left"),
+                "right" => ('\u{E72A}', "on the right"),
+                "up" => ('\u{E74A}', "above"),
+                "down" => ('\u{E74B}', "below"),
+                _ => return None,
+            };
+            let text = format!("Next window {place}");
+            popup(Kind::WyndowTilingDirection, icon, text)
+        }
+        WyndowEvent::Layout { workspace, scroll } => {
+            let layout = if *scroll { "scrolling" } else { "tree" };
+            let text = format!("Workspace {workspace}: {layout} layout");
+            popup(Kind::WyndowLayout, '\u{E8A9}', text)
+        }
+        WyndowEvent::Scratchpad { name, shown } => {
+            let state = if *shown { "shown" } else { "hidden" };
+            let text = format!("Scratchpad {name} {state}");
+            popup(Kind::WyndowScratchpad, '\u{E737}', text)
+        }
+        WyndowEvent::Config {
+            reloaded: true,
+            problems: 0,
+        } => return None,
+        WyndowEvent::Config { reloaded, problems } => {
+            let text = if *reloaded {
+                let s = if *problems == 1 { "" } else { "s" };
+                format!("Wyndow config: {problems} warning{s}")
+            } else {
+                "Wyndow config not reloaded".to_owned()
+            };
+            Popup {
+                warning: true,
+                ..popup(Kind::WyndowConfig, '\u{E7BA}', text)
+            }
+        }
+    })
+}
+
+/// The workspace a monitor has just switched to, by name: one that shows
+/// another workspace than before. Of several, the focused one. Moving the focus
+/// between monitors switches nothing.
+pub fn switched<'a>(before: &[WorkspaceMonitor], after: &'a [WorkspaceMonitor]) -> Option<&'a str> {
+    after
+        .iter()
+        .filter_map(|monitor| {
+            let was = before
+                .iter()
+                .find(|m| m.device.eq_ignore_ascii_case(&monitor.device))?
+                .workspaces
+                .iter()
+                .find(|w| w.displayed)?;
+            monitor
+                .workspaces
+                .iter()
+                .find(|w| w.displayed && w.name != was.name)
+        })
+        .max_by_key(|w| w.focused)
+        .map(|w| w.name.as_str())
+}
+
+/// The command for it in Wyndow and in GlazeWM, which share the syntax.
+pub fn tiling(command: &Command) -> String {
     match command {
         Command::Focus { name, .. } => format!("focus --workspace {name}"),
     }
@@ -63,6 +202,29 @@ pub fn visible(
         .iter()
         .enumerate()
         .filter(move |(_, w)| !hide_empty || !w.empty || w.displayed || w.focused)
+}
+
+/// How a workspace is drawn among the others.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Mark {
+    /// The one the monitor shows.
+    Displayed,
+    /// One with windows, told apart only with `mark_occupied`.
+    Occupied,
+    /// One without windows, or any other one without `mark_occupied`.
+    Rest,
+}
+
+/// How to draw `workspace`: the displayed one stands out, and with
+/// `mark_occupied` so do the ones holding windows.
+pub fn mark(workspace: &Workspace, mark_occupied: bool) -> Mark {
+    if workspace.displayed {
+        Mark::Displayed
+    } else if mark_occupied && !workspace.empty {
+        Mark::Occupied
+    } else {
+        Mark::Rest
+    }
 }
 
 /// The workspace a wheel tick moves to: the one on show after (or before) the
@@ -125,35 +287,69 @@ struct KWorkspace {
     #[serde(default)]
     name: Option<String>,
     #[serde(default)]
-    containers: Option<Ring<IgnoredAny>>,
+    containers: Option<Ring<Container>>,
     #[serde(default)]
-    monocle_container: Option<IgnoredAny>,
+    monocle_container: Option<Container>,
     #[serde(default)]
-    maximized_window: Option<IgnoredAny>,
+    maximized_window: Option<KWindow>,
     #[serde(default)]
     floating_windows: Option<Windows>,
+}
+
+/// One of komorebi's containers: a stack of windows.
+#[derive(Deserialize)]
+struct Container {
+    #[serde(default)]
+    windows: Option<Ring<KWindow>>,
+}
+
+/// One window komorebi manages; only its handle is read.
+#[derive(Deserialize)]
+struct KWindow {
+    #[serde(default)]
+    hwnd: isize,
 }
 
 /// Floating windows: a plain list in some komorebi versions, a ring in others.
 #[derive(Deserialize)]
 #[serde(untagged)]
 enum Windows {
-    List(Vec<IgnoredAny>),
-    Ring { elements: Vec<IgnoredAny> },
+    List(Vec<KWindow>),
+    Ring { elements: Vec<KWindow> },
 }
 
 impl KWorkspace {
+    fn floating(&self) -> &[KWindow] {
+        match &self.floating_windows {
+            Some(Windows::List(windows) | Windows::Ring { elements: windows }) => windows,
+            None => &[],
+        }
+    }
+
     fn empty(&self) -> bool {
-        let floating = match &self.floating_windows {
-            Some(Windows::List(windows) | Windows::Ring { elements: windows }) => windows.len(),
-            None => 0,
-        };
         self.containers
             .as_ref()
             .is_none_or(|c| c.elements.is_empty())
             && self.monocle_container.is_none()
             && self.maximized_window.is_none()
-            && floating == 0
+            && self.floating().is_empty()
+    }
+
+    /// The handles of every window on the workspace: tiled, in the monocle,
+    /// maximized and floating.
+    fn windows(&self) -> Vec<isize> {
+        let stacks = self
+            .containers
+            .iter()
+            .flat_map(|ring| &ring.elements)
+            .chain(&self.monocle_container);
+        stacks
+            .flat_map(|container| container.windows.iter().flat_map(|ring| &ring.elements))
+            .chain(&self.maximized_window)
+            .chain(self.floating())
+            .map(|window| window.hwnd)
+            .filter(|&hwnd| hwnd != 0)
+            .collect()
     }
 }
 
@@ -181,6 +377,7 @@ pub fn komorebi_monitors(
                     .enumerate()
                     .map(|(w, workspace)| Workspace {
                         empty: workspace.empty(),
+                        windows: workspace.windows(),
                         // Unnamed workspaces go by their number, from 1.
                         name: workspace.name.unwrap_or_else(|| (w + 1).to_string()),
                         displayed: w == shown,
@@ -269,6 +466,32 @@ mod tests {
         assert_eq!(empty(&monitors[0]), [false, false, false, false, true]);
     }
 
+    #[test]
+    fn komorebi_windows_of_each_workspace() {
+        // Stacked, monocle, maximized and floating windows all count, in
+        // either shape of the floating list; a missing handle is skipped.
+        let state = serde_json::json!({ "monitors": { "elements": [
+            { "name": "DISPLAY1", "workspaces": { "elements": [
+                { "containers": { "elements": [
+                    { "windows": { "elements": [{ "hwnd": 11 }, { "hwnd": 12 }], "focused": 0 } },
+                    { "windows": { "elements": [{ "hwnd": 13 }] } }
+                ] }, "floating_windows": [{ "hwnd": 14 }, {}] },
+                { "containers": { "elements": [] },
+                  "monocle_container": { "windows": { "elements": [{ "hwnd": 21 }] } },
+                  "maximized_window": { "hwnd": 22 },
+                  "floating_windows": { "elements": [{ "hwnd": 23 }] } },
+                { "containers": { "elements": [] } }
+            ], "focused": 0 } }
+        ], "focused": 0 } });
+        let monitors = komorebi_monitors(&state).unwrap();
+        let windows: Vec<&[isize]> = monitors[0]
+            .workspaces
+            .iter()
+            .map(|w| w.windows.as_slice())
+            .collect();
+        assert_eq!(windows, [&[11, 12, 13, 14][..], &[21, 22, 23], &[]]);
+    }
+
     /// A monitor with these workspaces, `displayed` shown and the `empty`
     /// ones holding no windows.
     fn monitor(names: &[&str], displayed: usize, empty: &[usize]) -> WorkspaceMonitor {
@@ -282,9 +505,21 @@ mod tests {
                     displayed: i == displayed,
                     focused: false,
                     empty: empty.contains(&i),
+                    windows: Vec::new(),
                 })
                 .collect(),
         }
+    }
+
+    #[test]
+    fn workspaces_with_windows_are_marked_only_when_asked() {
+        let m = monitor(&["1", "2", "3"], 1, &[2]);
+        let marks = |on: bool| -> Vec<Mark> { m.workspaces.iter().map(|w| mark(w, on)).collect() };
+        assert_eq!(marks(false), [Mark::Rest, Mark::Displayed, Mark::Rest]);
+        assert_eq!(marks(true), [Mark::Occupied, Mark::Displayed, Mark::Rest]);
+        // The displayed one stays displayed, empty or not.
+        let empty = monitor(&["1", "2"], 0, &[0, 1]);
+        assert_eq!(mark(&empty.workspaces[0], true), Mark::Displayed);
     }
 
     #[test]
@@ -346,13 +581,81 @@ mod tests {
     }
 
     #[test]
-    fn glazewm_commands_are_unchanged() {
+    fn wyndow_and_glazewm_commands() {
         let focus = Command::Focus {
             device: r"\\.\DISPLAY1".into(),
             index: 2,
             name: "3".into(),
         };
-        assert_eq!(glazewm(&focus), "focus --workspace 3");
+        assert_eq!(tiling(&focus), "focus --workspace 3");
+    }
+
+    #[test]
+    fn a_switch_is_a_monitor_showing_another_workspace() {
+        let on = |device: &str, shown: usize| WorkspaceMonitor {
+            device: device.into(),
+            ..monitor(&["1", "2", "3"], shown, &[])
+        };
+        let before = [on("a", 0), on("b", 1)];
+        assert_eq!(switched(&before, &before), None);
+        assert_eq!(switched(&before, &[on("a", 2), on("b", 1)]), Some("3"));
+        // A monitor that was not there says nothing.
+        assert_eq!(switched(&before, &[on("c", 2)]), None);
+        let mut after = [on("a", 2), on("b", 0)];
+        after[1].workspaces[0].focused = true;
+        assert_eq!(switched(&before, &after), Some("1"));
+    }
+
+    #[test]
+    fn what_wyndow_events_say() {
+        let text = |event| wyndow_popup(&event).map(|p| (p.text, p.warning));
+        let said = |s: &str, warning| Some((s.to_owned(), warning));
+        assert_eq!(
+            text(WyndowEvent::BindingModes(vec!["resize".into()])),
+            said("Mode: resize", false)
+        );
+        assert_eq!(
+            text(WyndowEvent::BindingModes(Vec::new())),
+            said("Binding mode off", false)
+        );
+        assert_eq!(
+            text(WyndowEvent::Paused(true)),
+            said("Wyndow paused", false)
+        );
+        assert_eq!(
+            text(WyndowEvent::Presel(Some("down".into()))),
+            said("Next window below", false)
+        );
+        assert_eq!(text(WyndowEvent::Presel(None)), None);
+        assert_eq!(
+            text(WyndowEvent::Layout {
+                workspace: "2".into(),
+                scroll: true
+            }),
+            said("Workspace 2: scrolling layout", false)
+        );
+        let config = |reloaded, problems| WyndowEvent::Config { reloaded, problems };
+        assert_eq!(text(config(true, 0)), None);
+        assert_eq!(
+            text(config(true, 1)),
+            said("Wyndow config: 1 warning", true)
+        );
+        assert_eq!(
+            text(config(false, 2)),
+            said("Wyndow config not reloaded", true)
+        );
+    }
+
+    #[test]
+    fn wyndow_wins_over_its_glazewm_stand_in() {
+        use WindowManager::{Glazewm, Komorebi, Wyndow};
+        assert!(accepts(None, Glazewm, true));
+        assert!(accepts(Some(Glazewm), Wyndow, true));
+        assert!(!accepts(Some(Wyndow), Glazewm, true));
+        assert!(!accepts(Some(Wyndow), Glazewm, false));
+        assert!(!accepts(Some(Komorebi), Glazewm, false));
+        assert!(accepts(Some(Wyndow), Wyndow, false));
+        assert!(accepts(Some(Glazewm), Komorebi, true));
     }
 
     #[test]

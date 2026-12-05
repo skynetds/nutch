@@ -137,6 +137,9 @@ struct Pinned {
     /// For a right click, the program whose own windows may be clicked, such
     /// as a menu and its submenus, without closing the island.
     menu_of: Option<u32>,
+    /// Held for Nutch's own menu (the Apps view's window menu); let go when
+    /// the menu closes.
+    own_menu: bool,
 }
 
 /// A press that becomes a drag out once the pointer moves.
@@ -467,6 +470,10 @@ impl App {
                     dnd.toggle();
                 }
             }
+            Action::ToggleDndPopups => {
+                self.store.dnd_popups = !self.store.dnd_popups;
+                self.refresh();
+            }
             Action::ToggleMicMute => {
                 if let Some(input) = self.store.audio.input {
                     self.audio(audio::Command::SetMicMute(!input.muted));
@@ -556,6 +563,7 @@ impl App {
                     self.pinned = Some(Pinned {
                         island: self.island_under_pointer(),
                         menu_of: (button == Button::Right).then(|| tray_icons::process_of(&icon)),
+                        own_menu: false,
                     });
                     tray_icons::press(&icon, press);
                 }
@@ -575,6 +583,10 @@ impl App {
             }
             Action::Handled => {}
             Action::Open(address) => system::open(&address),
+            Action::AllowNotifications => {
+                self.broadcast(Event::Escape);
+                system::allow_notifications();
+            }
             Action::OpenApp(id) => open_app::open(&id),
             Action::RefreshClaude => {
                 if let Some(claude) = &self.commands.claude {
@@ -587,6 +599,23 @@ impl App {
                     let processes = session.processes.clone();
                     self.broadcast(Event::Escape);
                     open_app::raise(&processes);
+                }
+            }
+            Action::FocusWindow(handle) => {
+                self.broadcast(Event::Escape);
+                open_app::bring_window(handle);
+            }
+            Action::CloseWindow(handle) => open_app::close_window(handle),
+            Action::WindowMenu(handle) => {
+                self.open_menu(Menu::Window { handle });
+                // The island stays open beside the menu while the pointer goes
+                // over to it.
+                if self.menu.is_some() {
+                    self.pinned = Some(Pinned {
+                        island: self.island_under_pointer(),
+                        menu_of: None,
+                        own_menu: true,
+                    });
                 }
             }
         }
@@ -662,8 +691,10 @@ impl App {
         self.refresh();
         self.mark_read();
         let Some(before) = before else { return };
-        // Do not disturb keeps the popups away; the Inbox still has them.
-        if self.store.dnd == Some(true) || self.islands.iter().any(|w| w.showing(View::Inbox)) {
+        // Do not disturb keeps the popups away, unless it is the Nutch-only
+        // flavour; the Inbox has them either way.
+        let quiet = self.store.dnd == Some(true) && !self.store.dnd_popups;
+        if quiet || self.islands.iter().any(|w| w.showing(View::Inbox)) {
             return;
         }
         for new in notifications::arrived(before.list(), inbox.list()) {
@@ -1338,19 +1369,31 @@ impl App {
         true
     }
 
-    /// With `wm: auto` both providers run; the one whose window manager is
-    /// not running drops the command.
+    /// Asks the window manager the workspaces came from; with `wm: auto`
+    /// others run too, and Wyndow also answers as GlazeWM.
     fn workspace(&self, command: workspaces::Command) {
-        if let Some(glazewm) = &self.commands.glazewm {
-            glazewm.run(workspaces::glazewm(&command));
-        }
-        if let Some(komorebi) = &self.commands.komorebi {
-            komorebi.run(command);
+        match self.store.workspaces_wm {
+            Some(WindowManager::Wyndow) => {
+                if let Some(wyndow) = &self.commands.wyndow {
+                    wyndow.run(workspaces::tiling(&command));
+                }
+            }
+            Some(WindowManager::Glazewm) => {
+                if let Some(glazewm) = &self.commands.glazewm {
+                    glazewm.run(workspaces::tiling(&command));
+                }
+            }
+            Some(WindowManager::Komorebi) => {
+                if let Some(komorebi) = &self.commands.komorebi {
+                    komorebi.run(command);
+                }
+            }
+            Some(WindowManager::Auto) | None => {}
         }
     }
 
     /// A wheel tick on the dots: the next or previous workspace of one
-    /// monitor. That is the island's own with GlazeWM, whose `--next-workspace`
+    /// monitor. That is the island's own with Wyndow and GlazeWM, whose `--next-workspace`
     /// would cycle through every monitor's; with Komorebi it is
     /// `widgets.workspaces.wheel_monitor`, the focused one by default as in
     /// Komorebi's own cycling.
@@ -1534,6 +1577,9 @@ impl App {
         for id in ["gpu", "disk"] {
             self.providers.set_demand(id, wanted(system));
         }
+        // The open windows are only followed while somebody looks at them.
+        let apps = self.islands.iter().any(|w| w.showing(View::Apps));
+        self.providers.set_demand("apps", wanted(apps));
         // What was only stored while unseen is drawn when it comes on screen.
         let seen = system || ring;
         if seen && !self.stats_seen {
@@ -1634,6 +1680,18 @@ impl App {
         if let Some((popup, _paint)) = self.menu.take() {
             popup.close();
         }
+        // An island held open for the menu closes as usual again, at once if
+        // the pointer is no longer over it.
+        if let Some(pin) = self.pinned.take_if(|pin| pin.own_menu) {
+            let over = gestures::cursor().is_some_and(|(x, y)| {
+                self.islands
+                    .get(pin.island)
+                    .is_some_and(|w| w.contains(x, y))
+            });
+            if !over {
+                self.event(pin.island, Event::PointerLeave);
+            }
+        }
     }
 
     /// Returns whether the message was consumed.
@@ -1663,6 +1721,8 @@ impl App {
         use menu::Command;
         match command {
             Command::ClearShelf => self.act(Action::ClearShelf),
+            Command::CloseWindow(handle) => open_app::close_window(handle),
+            Command::MinimizeWindow(handle) => open_app::minimize_window(handle),
             Command::Settings => open_settings(None),
             Command::TogglePause => {
                 self.hidden = !self.hidden;
@@ -1752,6 +1812,11 @@ impl App {
         if self.menu.as_ref().is_some_and(|(m, _)| m.contains(x, y)) {
             return;
         }
+        // Anywhere else, the menu closes, also over the island, which never
+        // takes the keyboard from it; the click then does what it would.
+        if self.menu.is_some() {
+            self.close_menu();
+        }
         // A click on an expanded island is that island's business.
         if self
             .islands
@@ -1811,10 +1876,44 @@ impl App {
             }
             Msg::CallEnded(call, length) => self.on_call_ended(call, length),
             Msg::AudioSwitchFailed => system::open("ms-settings:sound"),
-            Msg::Workspaces(wm, workspaces) => {
+            Msg::Workspaces(wm, workspaces)
+                if workspaces::accepts(self.store.workspaces_wm, wm, workspaces.is_some()) =>
+            {
+                // Of the same window manager only: the first listing, or a
+                // change of source, is not a switch.
+                let switched = match (&self.store.workspaces, &workspaces) {
+                    (Some(before), Some(after)) if self.store.workspaces_wm == Some(wm) => {
+                        workspaces::switched(before, after).map(str::to_owned)
+                    }
+                    _ => None,
+                };
                 self.store.workspaces_wm = workspaces.is_some().then_some(wm);
                 self.store.workspaces = workspaces;
                 self.refresh();
+                if let Some(name) = switched {
+                    self.activity(
+                        Kind::WorkspaceChanged,
+                        Payload::Status {
+                            icon: '\u{E8A9}',
+                            text: format!("Workspace {name}"),
+                            color: None,
+                        },
+                    );
+                }
+            }
+            Msg::Workspaces(..) => {}
+            Msg::Wyndow(event) => {
+                if let Some(popup) = workspaces::wyndow_popup(&event) {
+                    let color = popup.warning.then(|| tokens::get().color.state.warn);
+                    self.activity(
+                        popup.kind,
+                        Payload::Status {
+                            icon: popup.icon,
+                            text: popup.text,
+                            color,
+                        },
+                    );
+                }
             }
             Msg::Media(media) => self.on_media(media),
             Msg::Battery(battery) => self.on_battery(battery),
@@ -1823,6 +1922,10 @@ impl App {
             Msg::Updates(source, packages) => self.on_updates(source, packages),
             Msg::Tray(icons) => {
                 self.store.tray = icons;
+                self.refresh();
+            }
+            Msg::Apps(apps) => {
+                self.store.apps = apps;
                 self.refresh();
             }
             Msg::WifiScan(scan) => {
@@ -2108,6 +2211,9 @@ impl App {
             self.store.workspaces = None;
             self.store.workspaces_wm = None;
         }
+        if config.behavior.dnd_popups != self.config.behavior.dnd_popups {
+            self.store.dnd_popups = config.behavior.dnd_popups;
+        }
         self.config = config;
         if self.config.widgets.shelf.persist && !kept {
             shelf_files::save(&self.store.shelf);
@@ -2227,6 +2333,14 @@ impl App {
     }
 
     fn on_pointer(&mut self, island: usize, event: PointerEvent) {
+        // In the empty strip an island holds below itself after shrinking,
+        // a move or a press lets it go (see `touch_held_strip`).
+        if let PointerEvent::Move { .. } | PointerEvent::Down(_) = event
+            && let Some(window) = self.islands.get_mut(island)
+            && window.touch_held_strip(matches!(event, PointerEvent::Down(_)))
+        {
+            return;
+        }
         if matches!(event, PointerEvent::Enter | PointerEvent::Move { .. }) {
             let ghost = &self.config.behavior.ghost;
             let held = ghost.enabled && gestures::modifier_down(ghost.modifier);
@@ -2662,6 +2776,7 @@ pub fn run(config: Config) -> Result<()> {
 
     let controller = Window::controller()?;
     let controller_hwnd = controller.hwnd();
+    let dnd_popups = config.behavior.dnd_popups;
     let mut app = App {
         armed: None,
         drag_out: None,
@@ -2686,7 +2801,10 @@ pub fn run(config: Config) -> Result<()> {
         scripts_shown: HashSet::new(),
         stats_seen: false,
         bus: None,
-        store: Store::default(),
+        store: Store {
+            dnd_popups,
+            ..Store::default()
+        },
         accent: tokens::get().color.ink.primary,
         own_accent: tokens::get().color.ink.primary,
         views: HashMap::new(),
