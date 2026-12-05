@@ -59,7 +59,7 @@ pub fn dragged(from: (i32, i32), to: (i32, i32)) -> bool {
             GetSystemMetrics(SM_CYDRAG).max(1),
         )
     };
-    (to.0 - from.0).abs() >= x || (to.1 - from.1).abs() >= y
+    nutch_core::hit::dragged(from, to, (x, y))
 }
 
 static TARGET: AtomicIsize = AtomicIsize::new(0);

@@ -8,6 +8,10 @@ All notable changes to Nutch are listed here. The format follows [Keep a Changel
 
 - `widgets.workspaces.mark_occupied` (also in Settings, Widgets > Workspaces): draws the workspaces that hold windows brighter than the empty ones, as dots in secondary ink or as names at full secondary ink against half for the empty ones (off by default).
 
+### Fixed
+
+- A quick second click just below the island, such as a double-click to select a word in a browser, no longer lands on the island (switching workspaces from the bar). Any click that captured the mouse grew the file shelf's catch zone at once; it now grows only once the pointer moves as far as a drag.
+
 ## [0.6.0] - 2026-12-01
 
 ### Added
